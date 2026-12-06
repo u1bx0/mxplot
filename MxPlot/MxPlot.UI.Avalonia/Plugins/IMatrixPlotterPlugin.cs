@@ -1,8 +1,13 @@
 ﻿namespace MxPlot.UI.Avalonia.Plugins
 {
     /// <summary>
-    /// A plugin that adds a command to the <see cref="Views.MatrixPlotter"/> Plugins menu.
+    /// A plugin that adds a command to the <see cref="Views.MatrixPlotter"/> Plugins menu, for its own processing
+    /// of the data a window holds.
     /// </summary>
+    /// <remarks>
+    /// A plugin works through <see cref="IMatrixPlotterContext"/>. An enhancement that needs the window itself is a
+    /// feature (<see cref="Features.IMatrixPlotterFeature"/>).
+    /// </remarks>
     public interface IMatrixPlotterPlugin
     {
         /// <summary>Label shown in the Plugins menu.</summary>

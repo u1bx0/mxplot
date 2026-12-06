@@ -16,7 +16,6 @@ namespace MxPlot.App.ViewModels
     public sealed class MatrixPlotterListItemViewModel : WindowListItemViewModel, IExportableAsImage
     {
         private IMatrixData? _matrixData;
-        private bool _thumbnailPending;
         private bool _hasUnsavedChanges;
 
         /// <summary>The matrix data currently displayed in the associated window.</summary>
@@ -98,9 +97,18 @@ namespace MxPlot.App.ViewModels
             TrackLazySource(data);
             plotter.Closed += (_, _) => TrackLazySource(null);
 
-            EventHandler onViewUpdated = (_, _) => ScheduleThumbnailUpdate(plotter);
-            plotter.ViewUpdated += onViewUpdated;
-            plotter.Closed += (_, _) => plotter.ViewUpdated -= onViewUpdated;
+            // A window can swap its data without raising MatrixDataChanged (a linked ROI view, an
+            // orthogonal extract or a follower replaces its payload in place under a live
+            // feed), so the displayed size and tooltip would keep describing the old payload.
+            // Every such swap redraws the window and so reaches this callback, which runs after
+            // the swap has completed; a no-op when the instance is unchanged. The thumbnail itself
+            // is kept up to date by the base class, as for any IThumbnailSource.
+            EventHandler onThumbnailInvalidated = (_, _) =>
+            {
+                if (plotter.MatrixData is { } current) MatrixData = current;
+            };
+            plotter.ThumbnailInvalidated += onThumbnailInvalidated;
+            plotter.Closed += (_, _) => plotter.ThumbnailInvalidated -= onThumbnailInvalidated;
 
             EventHandler<IMatrixData?> onMatrixDataChanged = (_, newData) => MatrixData = newData;
             plotter.MatrixDataChanged += onMatrixDataChanged;
@@ -113,10 +121,6 @@ namespace MxPlot.App.ViewModels
             };
             plotter.IsModifiedChanged += onModifiedChanged;
             plotter.Closed += (_, _) => plotter.IsModifiedChanged -= onModifiedChanged;
-
-            // Defer the initial capture to Background priority so it runs after
-            // Show() and any RestoreViewSettings-triggered re-renders complete.
-            ScheduleThumbnailUpdate(plotter);
         }
 
         /// <summary>
@@ -163,28 +167,6 @@ namespace MxPlot.App.ViewModels
             {
                 MetaData = Window.GetType().Name;
             }
-        }
-
-        // Comfortably above the Icon view's largest "Thumbnail size" step (146px, see
-        // MxPlotAppWindow.ViewMode.cs's CardSizeSteps), with headroom for 2x/Retina displays.
-        private const int ThumbnailCaptureSize = 320;
-
-        private void ScheduleThumbnailUpdate(MatrixPlotter plotter)
-        {
-            if (_thumbnailPending) return;
-            _thumbnailPending = true;
-            Dispatcher.UIThread.Post(() =>
-            {
-                _thumbnailPending = false;
-                // A window can swap its data without raising MatrixDataChanged (a linked ROI view, an
-                // orthogonal extract or a sync follower replaces its payload in place under a live
-                // feed), so the displayed size and tooltip would keep describing the old payload.
-                // Every such swap redraws the window and so reaches this callback, which runs after
-                // the swap has completed; a no-op when the instance is unchanged.
-                if (plotter.MatrixData is { } current) MatrixData = current;
-                var snap = plotter.CaptureThumbnail(ThumbnailCaptureSize);
-                if (snap != null) Thumbnail = snap;
-            }, DispatcherPriority.Background);
         }
 
         /// <inheritdoc/>

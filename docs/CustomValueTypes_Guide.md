@@ -481,8 +481,8 @@ MxPlot.UI.Avalonia (`MatrixPlotter`, `MxView`) supports **`Complex` fully**:
 
 - the value mode can be switched from the view's context menu, and the status bar shows it (e.g. `Complex (Mag)`);
 - rendering, cursor values, histograms and line profiles follow the displayed mode;
-- processing commands read the data in the displayed mode (a live "Sync source data" window follows mode changes);
-- **Data › View › Open Synced View** opens a second, synced view of the current frame, so the same data can be shown
+- processing commands read the data in the displayed mode (a "Live update" window follows mode changes);
+- **Data › View › Open Linked View** opens a second view of the current frame, so the same data can be shown
   in two modes side by side (e.g. its phase next to its magnitude).
 
 For **custom structs, UI support is partial**: a registered struct can be opened and is displayed in its first value

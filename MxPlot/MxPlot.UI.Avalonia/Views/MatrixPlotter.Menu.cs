@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using MxPlot.Core;
 using MxPlot.UI.Avalonia.Commands;
+using MxPlot.UI.Avalonia.Features;
 using MxPlot.UI.Avalonia.Helpers;
 using MxPlot.UI.Avalonia.Plugins;
 using System;
@@ -65,6 +66,36 @@ namespace MxPlot.UI.Avalonia.Views
 
             _menuPanel.IsVisible = true;
             hamburgerBtn.Background = Brushes.LightGray;
+        }
+
+        /// <summary>The menu items of the registered features that belong at <paramref name="location"/>.</summary>
+        private IEnumerable<Control> FeatureItems(FeatureMenuLocation location, Func<Func<Task>, Action> actAsync)
+        {
+            foreach (var feature in MatrixPlotterFeatureRegistry.Features.Where(f => f.Location == location))
+            {
+                string? reason;
+                try { reason = feature.WhyUnavailable(this); }
+                catch (Exception ex) { reason = ex.Message; }
+
+                var captured = feature;
+                var item = ControlFactory.MakeChildMenuItem(feature.Label,
+                    actAsync(() => OpenFeatureAsync(captured)),
+                    reason ?? feature.Description, icon: feature.Icon ?? MenuIcons.Wand, enabled: reason == null);
+                if (reason != null) ToolTip.SetShowOnDisabled(item, true);
+                yield return item;
+            }
+        }
+
+        private async Task OpenFeatureAsync(IMatrixPlotterFeature feature)
+        {
+            try
+            {
+                feature.Open(this);
+            }
+            catch (Exception ex)
+            {
+                await ShowMessageDialogAsync(feature.Label, ex.Message);
+            }
         }
 
         /// <summary>
@@ -614,19 +645,20 @@ namespace MxPlot.UI.Avalonia.Views
 
             var viewItems = new List<Control>
             {
-                ControlFactory.MakeChildMenuItem("Open Synced View", Act(OpenSyncedView),
+                ControlFactory.MakeChildMenuItem("Open Linked View", Act(OpenLinkedView),
                     "Opens a second view of the current frame that stays in sync with this window, following its frame and data. "
                     + "It keeps its own display settings, so you can, for example, show a Complex image's phase next to its magnitude.",
                     icon: MenuIcons.Link),
             };
             // A window that follows its source with editable settings (e.g. a Calculator formula).
-            if (LinkedViewPropertiesLabel is { } linkedPropertiesLabel)
+            if (LiveUpdateSettingsLabel is { } linkedPropertiesLabel)
             {
                 viewItems.Add(ControlFactory.MakeChildMenuItem(linkedPropertiesLabel,
-                    ActAsync(() => EditLinkedViewPropertiesAsync()),
+                    ActAsync(() => EditLiveUpdateSettingsAsync()),
                     "Changes what this window computes from its source. The window is recomputed at once.",
                     icon: MenuIcons.Edit));
             }
+            viewItems.AddRange(FeatureItems(FeatureMenuLocation.DataView, ActAsync));
             dataItems.Children.Add(ControlFactory.MakeMenuGroup("View", [.. viewItems], out var setViewExpanded, icon: MenuIcons.Eye));
             dataGroupExpanders.Add(setViewExpanded);
 
@@ -836,10 +868,12 @@ namespace MxPlot.UI.Avalonia.Views
             MatrixPlotterPluginRegistry.PluginsChanged += onPluginsChanged;
             void onExportPluginsChanged() { InvalidateMenuPanel(); }
             MatrixPlotterPluginRegistry.ExportPluginsChanged += onExportPluginsChanged;
+            MatrixPlotterFeatureRegistry.FeaturesChanged += onExportPluginsChanged;
             Closed += (_, _) =>
             {
                 MatrixPlotterPluginRegistry.PluginsChanged -= onPluginsChanged;
                 MatrixPlotterPluginRegistry.ExportPluginsChanged -= onExportPluginsChanged;
+                MatrixPlotterFeatureRegistry.FeaturesChanged -= onExportPluginsChanged;
             };
 
             // ── Metadata tab ──────────────────────────────────────────────────

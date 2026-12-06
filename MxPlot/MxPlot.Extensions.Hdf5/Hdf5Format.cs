@@ -20,10 +20,10 @@ namespace MxPlot.Extensions.Hdf5
     /// Usage Example:
     /// <code>
     /// var hdf5 = new Hdf5Format { 
-    ///     GroupPath = "experiment/session1/results",  //deafult = "matrix_data"
-    ///     FlipY = true 
+    ///     GroupPath = "experiment_01",  // a single name; default is "matrix_data"
+    ///     FlipY = true
     /// };
-    /// matrix.Save("data.h5", hdf5);
+    /// matrix.SaveAs("data.h5", hdf5);
     /// </code>
     /// </para>
     /// </remarks>

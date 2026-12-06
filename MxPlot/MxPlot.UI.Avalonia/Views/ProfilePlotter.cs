@@ -38,8 +38,6 @@ namespace MxPlot.UI.Avalonia.Views
         private const double InitialInfoWidth = 220.0;
         private const double MinInfoWidth = 80.0;
         private const double MinPlotWidth = 200.0;
-        private const double MenuPanelWidth = 180.0;
-        private const double MinMenuWidth = 80.0;
 
         // ── Public surface ────────────────────────────────────────────────────
 
@@ -163,11 +161,7 @@ namespace MxPlot.UI.Avalonia.Views
 
         // ── Menu side panel state ─────────────────────────────────────────────
 
-        private Border _menuSidePanel = null!;
-        private Border _menuSplitter = null!;
-        private Button _hamburgerBtn = null!;
-        private bool _showMenu;
-        private double _savedMenuWidth = MenuPanelWidth;
+        private CompactSidePane _sidePane = null!;
         // Opens/closes the "Property" group, and shows the Axes flyout with focus on the given part.
         private Action<bool>? _setPropertyExpanded;
         private Action<PlotAxisRegion>? _showAxesFlyout;
@@ -199,7 +193,7 @@ namespace MxPlot.UI.Avalonia.Views
             string title = "Profile")
         {
             Title = title;
-            Width =520;
+            Width = 520 + CompactSidePane.DefaultRailWidth;
             Height = 450;
 
             Plot = new ProfilePlotControl();
@@ -262,21 +256,6 @@ namespace MxPlot.UI.Avalonia.Views
 
         private void BuildLayout()
         {
-            // ── Hamburger button ─────────────────────────────────────────────
-            _hamburgerBtn = new Button
-            {
-                Content = "☰",
-                Width = 26,
-                Height = 20,
-                FontSize = 14,
-                Padding = new Thickness(0),
-                Background = Brushes.Transparent,
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalContentAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(2, 0, 0, 0),
-            };
-            _hamburgerBtn.Click += (_, _) => ToggleMenuPanel();
-
             // ── Info panel toggle button (▶ / ◀) ────────────────────────────
             _infoPanelBtn = new Button
             {
@@ -295,9 +274,7 @@ namespace MxPlot.UI.Avalonia.Views
 
             // ── Top bar ──────────────────────────────────────────────────────
             var topBar = new DockPanel { LastChildFill = false, Height = 24 };
-            DockPanel.SetDock(_hamburgerBtn, Dock.Left);
             DockPanel.SetDock(_infoPanelBtn, Dock.Right);
-            topBar.Children.Add(_hamburgerBtn);
             topBar.Children.Add(_infoPanelBtn);
 
             // ── Info panel content ───────────────────────────────────────────
@@ -366,27 +343,11 @@ namespace MxPlot.UI.Avalonia.Views
             };
             WireInfoSplitter();
 
-            // ── Build menu side panel ────────────────────────────────────────
-            _menuSidePanel = BuildMenuSidePanel();
-
-            // ── Menu splitter ────────────────────────────────────────────────
-            _menuSplitter = new Border
-            {
-                Width = SplitterThickness,
-                IsVisible = false,
-                Background = Brushes.DarkGray,
-                Cursor = new Cursor(StandardCursorType.SizeWestEast),
-                VerticalAlignment = VerticalAlignment.Stretch,
-            };
-            WireMenuSplitter();
-
-            // ── Content grid: [MenuPanel | MenuSplitter | Plot | InfoSplitter | InfoPanel] ─
+            // ── Content grid: [Plot | InfoSplitter | InfoPanel] ──────────────────
             _contentGrid = new Grid();
-            _contentGrid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(0)));  // Col 0: Menu
-            _contentGrid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(0)));  // Col 1: MenuSplitter
-            _contentGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));    // Col 2: Plot
-            _contentGrid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(0)));  // Col 3: InfoSplitter
-            _contentGrid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(0)));  // Col 4: InfoPanel
+            _contentGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));    // Col 0: Plot
+            _contentGrid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(0)));  // Col 1: InfoSplitter
+            _contentGrid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(0)));  // Col 2: InfoPanel
 
             _plotScrollViewer = new ScrollViewer
             {
@@ -395,14 +356,10 @@ namespace MxPlot.UI.Avalonia.Views
                 Content = Plot,
             };
 
-            Grid.SetColumn(_menuSidePanel, 0);
-            Grid.SetColumn(_menuSplitter, 1);
-            Grid.SetColumn(_plotScrollViewer, 2);
-            Grid.SetColumn(_infoSplitter, 3);
-            Grid.SetColumn(_infoPanel, 4);
+            Grid.SetColumn(_plotScrollViewer, 0);
+            Grid.SetColumn(_infoSplitter, 1);
+            Grid.SetColumn(_infoPanel, 2);
 
-            _contentGrid.Children.Add(_menuSidePanel);
-            _contentGrid.Children.Add(_menuSplitter);
             _contentGrid.Children.Add(_plotScrollViewer);
             _contentGrid.Children.Add(_infoSplitter);
             _contentGrid.Children.Add(_infoPanel);
@@ -414,7 +371,12 @@ namespace MxPlot.UI.Avalonia.Views
             dock.Children.Add(_contentGrid);
 
             AttachContextMenu();
-            Content = dock;
+
+            // The menu is the panel at the left; closed, it shows an icon for each group.
+            _sidePane = new CompactSidePane { Main = dock, OpenWidth = 184 };
+            ToolTip.SetTip(_sidePane.MenuButton, "Show / hide the menu");
+            _sidePane.PaneContent = BuildMenuSidePanel();
+            Content = _sidePane;
 
             // Update info panel background on theme change
             if (Application.Current is { } app)
@@ -434,9 +396,9 @@ namespace MxPlot.UI.Avalonia.Views
 
             if (opening)
             {
-                _contentGrid.ColumnDefinitions[3].Width = new GridLength(SplitterThickness);
-                _contentGrid.ColumnDefinitions[4].Width = new GridLength(_savedInfoWidth);
-                _contentGrid.ColumnDefinitions[4].MinWidth = MinInfoWidth;
+                _contentGrid.ColumnDefinitions[1].Width = new GridLength(SplitterThickness);
+                _contentGrid.ColumnDefinitions[2].Width = new GridLength(_savedInfoWidth);
+                _contentGrid.ColumnDefinitions[2].MinWidth = MinInfoWidth;
                 _infoSplitter.IsVisible = true;
                 _infoPanel.IsVisible = true;
                 _infoPanelBtn.Content = "◀";
@@ -448,12 +410,12 @@ namespace MxPlot.UI.Avalonia.Views
             else
             {
                 // Capture current fixed width before zeroing the column
-                double cur = _contentGrid.ColumnDefinitions[4].Width.Value;
+                double cur = _contentGrid.ColumnDefinitions[2].Width.Value;
                 if (cur >= MinInfoWidth) _savedInfoWidth = cur;
 
-                _contentGrid.ColumnDefinitions[3].Width = new GridLength(0);
-                _contentGrid.ColumnDefinitions[4].Width = new GridLength(0);
-                _contentGrid.ColumnDefinitions[4].MinWidth = 0;
+                _contentGrid.ColumnDefinitions[1].Width = new GridLength(0);
+                _contentGrid.ColumnDefinitions[2].Width = new GridLength(0);
+                _contentGrid.ColumnDefinitions[2].MinWidth = 0;
                 _infoSplitter.IsVisible = false;
                 _infoPanel.IsVisible = false;
                 _infoPanelBtn.Content = "▶";
@@ -492,49 +454,10 @@ namespace MxPlot.UI.Avalonia.Views
                 double maxInfo = Math.Max(MinInfoWidth, Bounds.Width - SplitterThickness - MinPlotWidth);
                 double newInfo = Math.Clamp(_savedInfoWidth - delta, MinInfoWidth, maxInfo);
                 _savedInfoWidth = newInfo;
-                _contentGrid.ColumnDefinitions[4].Width = new GridLength(_savedInfoWidth);
+                _contentGrid.ColumnDefinitions[2].Width = new GridLength(_savedInfoWidth);
                 e.Handled = true;
             };
             _infoSplitter.PointerReleased += (_, e) =>
-            {
-                dragging = false;
-                e.Pointer.Capture(null);
-                e.Handled = true;
-            };
-        }
-
-        // ── Menu splitter drag ────────────────────────────────────────────────
-
-        private void WireMenuSplitter()
-        {
-            bool dragging = false;
-            double dragOrigin = 0;
-
-            _menuSplitter.PointerPressed += (_, e) =>
-            {
-                dragging = true;
-                dragOrigin = e.GetPosition(this).X;
-                e.Pointer.Capture(_menuSplitter);
-                e.Handled = true;
-            };
-            _menuSplitter.PointerMoved += (_, e) =>
-            {
-                if (!dragging) return;
-                double x = e.GetPosition(this).X;
-                double delta = x - dragOrigin;
-                if (Math.Abs(delta) < 0.5) return;
-                dragOrigin = x;
-
-                // drag right → menu grows, drag left → menu shrinks
-                //double maxMenu = Bounds.Width - SplitterThickness - MinPlotWidth;
-                //double newMenu = Math.Clamp(_savedMenuWidth + delta, MinMenuWidth, maxMenu);
-                double maxMenu = Math.Max(MinMenuWidth, Bounds.Width - SplitterThickness - MinPlotWidth);
-                double newMenu = Math.Clamp(_savedMenuWidth + delta, MinMenuWidth, maxMenu);
-                _savedMenuWidth = newMenu;
-                _contentGrid.ColumnDefinitions[0].Width = new GridLength(_savedMenuWidth);
-                e.Handled = true;
-            };
-            _menuSplitter.PointerReleased += (_, e) =>
             {
                 dragging = false;
                 e.Pointer.Capture(null);
@@ -566,49 +489,13 @@ namespace MxPlot.UI.Avalonia.Views
             }
         }
 
-        // ── Menu panel toggle ─────────────────────────────────────────────────
-
-        private void ToggleMenuPanel()
-        {
-            bool opening = !_showMenu;
-            _showMenu = opening;
-
-            if (opening)
-            {
-                _contentGrid.ColumnDefinitions[0].Width = new GridLength(_savedMenuWidth);
-                _contentGrid.ColumnDefinitions[0].MinWidth = MinMenuWidth;
-                _contentGrid.ColumnDefinitions[1].Width = new GridLength(SplitterThickness);
-                _menuSidePanel.IsVisible = true;
-                _menuSplitter.IsVisible = true;
-                _hamburgerBtn.Background = Brushes.LightGray;
-
-                if (WindowState != WindowState.Maximized)
-                    Width += _savedMenuWidth + SplitterThickness;
-            }
-            else
-            {
-                double cur = _contentGrid.ColumnDefinitions[0].Width.Value;
-                if (cur >= MinMenuWidth) _savedMenuWidth = cur;
-
-                _contentGrid.ColumnDefinitions[0].Width = new GridLength(0);
-                _contentGrid.ColumnDefinitions[0].MinWidth = 0;
-                _contentGrid.ColumnDefinitions[1].Width = new GridLength(0);
-                _menuSidePanel.IsVisible = false;
-                _menuSplitter.IsVisible = false;
-                _hamburgerBtn.Background = Brushes.Transparent;
-
-                if (WindowState != WindowState.Maximized)
-                    Width -= cur + SplitterThickness;
-            }
-        }
-
         /// <summary>
         /// Shows the Axes flyout from the menu: opens the side panel and the Property group if they
         /// are closed, so that settings are always edited in the same place.
         /// </summary>
         private void OpenAxesEditor(PlotAxisRegion region)
         {
-            if (!_showMenu) ToggleMenuPanel();
+            _sidePane.IsOpen = true;
             _setPropertyExpanded?.Invoke(true);
             // The panel and the group have only just become visible: anchor the flyout once they are laid out.
             Dispatcher.UIThread.Post(() => _showAxesFlyout?.Invoke(region), DispatcherPriority.Loaded);
@@ -616,26 +503,42 @@ namespace MxPlot.UI.Avalonia.Views
 
         // ── Menu side panel builder ───────────────────────────────────────────
 
-        private Border BuildMenuSidePanel()
+        private Control BuildMenuSidePanel()
         {
             const double BaseFontSize = 12;
             var menuItems = new StackPanel { Spacing = 2, Margin = new Thickness(4, 6, 4, 4) };
+
+            // Closed, the panel shows one icon for each group; a click opens the panel with that group expanded.
+            var rail = new StackPanel();
+            void AddRail(string name, Geometry icon, Action<bool> setExpanded)
+            {
+                var glyph = new PathIcon { Data = icon, Width = 14, Height = 14 };
+                if (MenuIcons.DefaultBrush(icon) is { } brush) glyph.Foreground = brush;
+                rail.Children.Add(CompactSidePane.MakeRailButton(glyph, name, () =>
+                {
+                    _sidePane.IsOpen = true;
+                    setExpanded(true);
+                }));
+            }
 
             menuItems.Children.Add(ControlFactory.MakeMenuGroup("File", [
                 ControlFactory.MakeChildMenuItem("Save as\u2026",
                     async () => { await OnSaveAsAsync(); },
                     "Save plot as PNG or SVG."),
-            ], icon: MenuIcons.Folder, initiallyExpanded: false));
+            ], out var setFileExpanded, icon: MenuIcons.Folder, initiallyExpanded: false));
+            AddRail("File", MenuIcons.Folder, setFileExpanded);
             menuItems.Children.Add(ControlFactory.MakeMenuGroup("Edit", [
                 ControlFactory.MakeChildMenuItem("Copy as image",    async () => { await CopyImageToClipboardAsync(); },    "Copy plot as PNG image."),
                 ControlFactory.MakeChildMenuItem("Copy as CSV", async () => { await CopyRowDataToClipboardAsync(); }, "Copy XY series data as CSV."),
-            ], icon: MenuIcons.Edit, initiallyExpanded: false));
+            ], out var setEditExpanded, icon: MenuIcons.Edit, initiallyExpanded: false));
+            AddRail("Edit", MenuIcons.Edit, setEditExpanded);
 
             // ── Data visibility controls (per-series checkboxes, rebuilt on SeriesChanged) ──
             _dataVisibilityContainer = new StackPanel { Spacing = 1 };
             menuItems.Children.Add(ControlFactory.MakeMenuGroup("Data", [
                 _dataVisibilityContainer,
-            ], icon: MenuIcons.Data, initiallyExpanded: false));
+            ], out var setDataExpanded, icon: MenuIcons.Data, initiallyExpanded: false));
+            AddRail("Data", MenuIcons.Data, setDataExpanded);
 
             // ── Plot style controls (per-series, rebuilt on SeriesChanged) ──
             _plotStyleContainer = new StackPanel { Spacing = 1 };
@@ -773,7 +676,8 @@ namespace MxPlot.UI.Avalonia.Views
             menuItems.Children.Add(ControlFactory.MakeMenuGroup("Style", [
                 _plotStyleContainer,
                 _fitStyleSection,
-            ], icon: MenuIcons.Palette, initiallyExpanded: false));
+            ], out var setStyleExpanded, icon: MenuIcons.Palette, initiallyExpanded: false));
+            AddRail("Style", MenuIcons.Palette, setStyleExpanded);
             menuItems.Children.Add(ControlFactory.MakeMenuGroup("Property", [
                 BuildAxesFlyoutButton(),
                 legendSection,
@@ -781,6 +685,7 @@ namespace MxPlot.UI.Avalonia.Views
                 fontSection,
             ], out var setPropertyExpanded, icon: MenuIcons.Ruler, initiallyExpanded: false));
             _setPropertyExpanded = setPropertyExpanded;
+            AddRail("Property", MenuIcons.Ruler, setPropertyExpanded);
 
             var fitCurveChk = ControlFactory.MakeCheckBox("Fit curve", hint: "Fit curve with selected function");
             fitCurveChk.Margin = new Thickness(26, 1, 6, -7);
@@ -859,8 +764,10 @@ namespace MxPlot.UI.Avalonia.Views
                 fitCurveChk,
                 fitterRow,
             ],
+            out var setAnalyzeExpanded,
             icon: MenuIcons.Magnify, initiallyExpanded: false
             ));
+            AddRail("Analyze", MenuIcons.Magnify, setAnalyzeExpanded);
 
             var crosshairChk = ControlFactory.MakeCheckBox("Crosshair", hint: "Show crosshair and value readout at pointer position");
             crosshairChk.IsChecked = Plot.ShowCrosshair;
@@ -869,36 +776,29 @@ namespace MxPlot.UI.Avalonia.Views
             menuItems.Children.Add(ControlFactory.MakeSep());
             menuItems.Children.Add(crosshairChk);
 
-            var sv = new ScrollViewer
-            {
-                Content = menuItems,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            };
-
-            var panel = new Border
-            {
-                Child = sv,
-                BorderBrush = new SolidColorBrush(Color.FromArgb(80, 128, 128, 128)),
-                BorderThickness = new Thickness(0, 0, 1, 0),
-                IsVisible = false,
-            };
-
             static IBrush? GetMenuBg() =>
                 Application.Current?.TryGetResource("MenuPopupBg",
                     Application.Current.ActualThemeVariant, out var r) == true
                     ? r as IBrush
                     : new SolidColorBrush(Color.FromArgb(220, 36, 36, 36));
 
-            panel.Background = GetMenuBg();
+            _sidePane.PaneBackground = GetMenuBg();
             if (Application.Current is { } app)
             {
-                void UpdateBg(object? _, EventArgs __) => panel.Background = GetMenuBg();
+                void UpdateBg(object? _, EventArgs __) => _sidePane.PaneBackground = GetMenuBg();
                 app.ActualThemeVariantChanged += UpdateBg;
                 Closed += (_, _) => app.ActualThemeVariantChanged -= UpdateBg;
             }
 
-            return panel;
+            var content = new StackPanel { Children = { rail, menuItems } };
+            void ShowForState()
+            {
+                rail.IsVisible = !_sidePane.IsOpen;
+                menuItems.IsVisible = _sidePane.IsOpen;
+            }
+            _sidePane.IsOpenChanged += (_, _) => ShowForState();
+            ShowForState();
+            return content;
         }
 
         // ── Action implementations ────────────────────────────────────────────

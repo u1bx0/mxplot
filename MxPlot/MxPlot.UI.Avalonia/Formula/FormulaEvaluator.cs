@@ -3,6 +3,7 @@ using MxPlot.Core.Processing;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -161,23 +162,46 @@ namespace MxPlot.UI.Avalonia.Formula
             => EvaluateReferences(formula, scale, axes, references.Select(r => new FormulaReference(r)).ToArray(), progress, ct, position);
 
         /// <summary>
-        /// Evaluates <paramref name="formula"/> over a grid, with each reference read as its <see cref="FormulaReference"/>
-        /// says: in a value mode, and at a frame of its own choosing. See <c>Evaluate</c> for the other parameters.
+        /// Evaluates a formula of <see cref="FormulaType.Real"/> over a grid, with each reference read as its
+        /// <see cref="FormulaReference"/> says: in a value mode, and at a frame of its own choosing. See
+        /// <c>Evaluate</c> for the other parameters.
         /// </summary>
         public static MatrixData<double> EvaluateReferences(CompiledFormula formula, Scale2D scale, IReadOnlyList<Axis> axes,
             IReadOnlyList<FormulaReference> references, IProgress<int>? progress = null, CancellationToken ct = default,
             FormulaPosition? position = null)
         {
+            var result = CreateResult<double>(scale, axes);
+            FillReferences(result, formula, references, progress, ct, position);
+            return result;
+        }
+
+        /// <summary>
+        /// Evaluates <paramref name="formula"/> over a grid into new data of the type the formula gives:
+        /// <see cref="MatrixData{T}"/> of double, or of <see cref="Complex"/> for a formula of <see cref="FormulaType.Complex"/>.
+        /// See <see cref="EvaluateReferences"/> for the parameters.
+        /// </summary>
+        public static IMatrixData Compute(CompiledFormula formula, Scale2D scale, IReadOnlyList<Axis> axes,
+            IReadOnlyList<FormulaReference> references, IProgress<int>? progress = null, CancellationToken ct = default,
+            FormulaPosition? position = null)
+        {
+            if (formula.ResultType == FormulaType.Real)
+                return EvaluateReferences(formula, scale, axes, references, progress, ct, position);
+
+            var result = CreateResult<Complex>(scale, axes);
+            FillReferences(result, formula, references, progress, ct, position);
+            return result;
+        }
+
+        private static MatrixData<T> CreateResult<T>(Scale2D scale, IReadOnlyList<Axis> axes) where T : unmanaged
+        {
             int frameCount = 1;
             foreach (var axis in axes) frameCount = checked(frameCount * axis.Count);
 
-            var result = new MatrixData<double>(scale.XCount, scale.YCount, frameCount);
+            var result = new MatrixData<T>(scale.XCount, scale.YCount, frameCount);
             result.SetXYScale(scale.XMin, scale.XMax, scale.YMin, scale.YMax);
             result.XUnit = scale.XUnit;
             result.YUnit = scale.YUnit;
             if (axes.Count > 0) result.DefineDimensions(axes.Select(a => a.Clone()).ToArray());
-
-            FillReferences(result, formula, references, progress, ct, position);
             return result;
         }
 
@@ -186,9 +210,24 @@ namespace MxPlot.UI.Avalonia.Formula
         /// and its own frame buffers: a window showing it needs only to be redrawn. The values of the result are not
         /// marked as changed; the caller does that (<see cref="IMatrixData.Invalidate()"/>) before anyone reads its range.
         /// </summary>
+        /// <remarks>A formula of <see cref="FormulaType.Complex"/> cannot fill double data: it has no real value.</remarks>
         public static void FillReferences(MatrixData<double> result, CompiledFormula formula,
             IReadOnlyList<FormulaReference> references, IProgress<int>? progress = null, CancellationToken ct = default,
             FormulaPosition? position = null)
+            => Fill(result, formula, formula.RealEvaluator, references, progress, ct, position);
+
+        /// <summary>
+        /// Evaluates <paramref name="formula"/> into the frames of complex <paramref name="result"/>; a formula of
+        /// <see cref="FormulaType.Real"/> gives values with no imaginary part. See the double version for the rest.
+        /// </summary>
+        public static void FillReferences(MatrixData<Complex> result, CompiledFormula formula,
+            IReadOnlyList<FormulaReference> references, IProgress<int>? progress = null, CancellationToken ct = default,
+            FormulaPosition? position = null)
+            => Fill(result, formula, formula.ComplexEvaluator, references, progress, ct, position);
+
+        private static void Fill<T>(MatrixData<T> result, CompiledFormula formula, Func<FormulaContext, T> evaluate,
+            IReadOnlyList<FormulaReference> references, IProgress<int>? progress, CancellationToken ct,
+            FormulaPosition? position) where T : unmanaged
         {
             if (references.Count != formula.References.Count)
                 throw new ArgumentException("The number of references does not match the formula.", nameof(references));
@@ -208,7 +247,9 @@ namespace MxPlot.UI.Avalonia.Formula
             // formula runs does not change frames part-way through.
             var activeFrames = references.Select(r => r.Data.ActiveIndex).ToArray();
             // One per reference for the whole evaluation: Max() and Min() are found once, not once per thread.
-            var stats = references.Select(r => new FormulaStats(r.Data, r.ValueMode)).ToArray();
+            // Complex data read as complex has Max() and Min() of its magnitude, whatever mode its window shows.
+            var stats = references.Select((r, i) =>
+                new FormulaStats(r.Data, formula.ReadsComplex(i) ? (int)ComplexValueMode.Magnitude : r.ValueMode)).ToArray();
             var baseFrames = new int[references.Count];
 
             var axisIndices = new int[axes.Count];
@@ -261,7 +302,7 @@ namespace MxPlot.UI.Avalonia.Formula
                             v[0] = ix;
                             v[2] = x;
                             v[4] = Math.Sqrt(x * x + y * y);
-                            target[row + ix] = formula.Evaluate(context);
+                            target[row + ix] = evaluate(context);
                         }
                         return context;
                     },
@@ -292,7 +333,8 @@ namespace MxPlot.UI.Avalonia.Formula
 
     /// <summary>
     /// Evaluates a formula over the grid and axes of the data it is applied to. The formula reads that data as
-    /// its single reference, or <paramref name="Source"/> when the data is only a part of it. The result is double.
+    /// its single reference, or <paramref name="Source"/> when the data is only a part of it. The result is
+    /// double, or complex when the formula gives a complex value.
     /// </summary>
     /// <param name="Formula">A formula compiled with exactly one reference.</param>
     /// <param name="Position">
@@ -311,7 +353,7 @@ namespace MxPlot.UI.Avalonia.Formula
         FormulaSource? Source = null) : IMatrixDataOperation
     {
         public IMatrixData Execute<T>(MatrixData<T> data) where T : unmanaged
-            => FormulaEvaluator.EvaluateReferences(Formula, data.GetScale(), data.Axes,
+            => FormulaEvaluator.Compute(Formula, data.GetScale(), data.Axes,
                 [Source?.ToReference() ?? new FormulaReference(data)], Progress, CancellationToken, Position);
     }
 }

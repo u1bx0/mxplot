@@ -1,7 +1,7 @@
 ﻿# MxPlot.UI.Avalonia — 概要
 
 **作成日**: 2026-04-22  
-**更新日**: 2026-10-26  
+**更新日**: 2026-12-01  
 **対象**: `MxPlot.UI.Avalonia` (Avalonia 11.3.x), .NET 8 / .NET 10
 
 > 英語版 [MxPlotUIAvalonia_Overview.md](./MxPlotUIAvalonia_Overview.md) の日本語版です。内容に差異がある場合は英語版を正としてください。
@@ -165,12 +165,13 @@ API の全体と、`MxPlotHostApplication` と共通のスレッド親和性の�
 
 ## プラグイン / ツールモデル
 
-拡張ポイントは、役割の異なる 3 種類があります。
+拡張ポイントは、役割の異なる 4 種類があります。
 
 | インターフェース | 役割 | メニューの位置 |
 |---|---|---|
 | `IPlotterTool` | キャンバス上で操作するインタラクティブツール（クロップ、計測、注釈）。完了またはキャンセルされるまで、そのウィンドウで有効なまま | Processing メニュー（例: Crop） |
-| `IMatrixPlotterPlugin` | 現在のデータ / コンテキストに対する 1 回限りのコマンド | 「Plugins」タブ |
+| `IMatrixPlotterPlugin` | ウィンドウが持つデータへの独自の処理（コンテキストを通す） | 「Plugins」タブ |
+| `IMatrixPlotterFeature` | ウィンドウを起点にした、UI を含む機能強化（別のビューアなど） | Data タブの View グループ |
 | `IRenderExportPlugin` | 描画したビュー（生データではなく）をファイルに書き出す | 「Export as…」サブメニュー |
 
 ### `IPlotterTool`
@@ -208,8 +209,8 @@ public interface IMatrixPlotterContext
     TopLevel? Owner { get; }
     string Title { get; }                  // ホストウィンドウのタイトル
     IPlotWindowService WindowService { get; }
-    IDisposable ShowSyncedMatrixPlotter(IMatrixData initial, string title,
-        Func<PlotSyncInput, CancellationToken, IMatrixData?> transform);
+    IDisposable ShowLiveMatrixPlotter(IMatrixData initial, string title,
+        Func<PlotLiveInput, CancellationToken, IMatrixData?> transform);
     int ActiveFrameIndex { get; }
     LookupTable? CurrentLut { get; }
     bool IsLutInverted { get; }
@@ -224,9 +225,9 @@ public interface IMatrixPlotterContext
 データのネイティブ解像度の `WriteableBitmap` を返します。返された `WriteableBitmap` は呼び出し側のものです。
 全フレームのインデックスについてループすれば、動画 / GIF 書き出しに必要な連番画像が得られます。
 
-`ShowSyncedMatrixPlotter` は、ホストに追従するウィンドウを開きます。最初は `initial` を表示し、その後はホストのアクティブフレームが変わるか、
+`ShowLiveMatrixPlotter` は、ホストに追従するウィンドウを開きます。最初は `initial` を表示し、その後はホストのアクティブフレームが変わるか、
 データが更新されるたびに、`transform` で再計算します（バックグラウンドスレッドで、キャンセル用トークンつきで実行されます）。
-ウィンドウはホストと一緒に閉じ、戻り値のハンドルを破棄するとそれより早く閉じます。`PlotSyncInput` は、表示中の `Frame` と、
+ウィンドウはホストと一緒に閉じ、戻り値のハンドルを破棄するとそれより早く閉じます。`PlotLiveInput` は、表示中の `Frame` と、
 ホストの完全な `Source` を持ちます（どちらも読み取り専用）。UI スレッドから呼び出してください。
 
 ### `IMatrixPlotterPlugin`
@@ -251,6 +252,12 @@ LUT とオーバーレイが適用済みの*描画されたビュー*を、`IRen
 `MxPlot.UI.Avalonia.Video` が AVI / MP4 の書き出しに使っています。`ExportAsync` の詳しい規約
 （進捗報告、キャンセル、`RequiresStack`）は、インターフェース自体の XML ドキュメントを参照してください。
 
+### `IMatrixPlotterFeature`
+
+`IMatrixPlotterFeature` を実装すると、ウィンドウ自体の機能を強化できます（別の種類のビューアなど）。Feature は
+`MatrixPlotter` を受け取り、`MatrixPlotterFeatureRegistry` に登録します。
+[拡張開発ガイド](./MxPlot_Extensions_Guide_ja.md#5-matrixplotter-featureimatrixplotterfeature)を参照してください。
+
 ### `MatrixPlotterPluginRegistry`
 
 3 種類のプラグインを管理する静的レジストリです（`Plugins`, `ExportPlugins`。`IPlotterTool` のインスタンスは呼び出しごとに作られるので、ここには登録しません）。
@@ -270,7 +277,7 @@ LUT とオーバーレイが適用済みの*描画されたビュー*を、`IRen
 ### 方法 1: 外部 `.mlut` ファイル（自動読み込み）
 
 `.mlut` ファイルを、Add-on ルートの `LUTs/` フォルダに置きます。ルートはプラグインやファイルフォーマット拡張と共通です
-（`AddOnFolders` と [拡張開発ガイド § 配置まとめ](./MxPlot_Extensions_Guide_ja.md#8-配置まとめ) を参照）。
+（`AddOnFolders` と [拡張開発ガイド § 配置まとめ](./MxPlot_Extensions_Guide_ja.md#9-配置まとめ) を参照）。
 
 | ルート | 場所 |
 |---|---|

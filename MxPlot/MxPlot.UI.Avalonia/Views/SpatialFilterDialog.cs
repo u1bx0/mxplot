@@ -13,7 +13,7 @@ namespace MxPlot.UI.Avalonia.Views
     /// <summary>
     /// Modal dialog for configuring a spatial filter (Median or Gaussian).
     /// Returns the <see cref="SpatialFilterParameters"/> and the dialog's checkboxes on OK, or <c>null</c>
-    /// on cancel. It offers Sync source data instead of Replace data.
+    /// on cancel. It offers Live update instead of Replace data.
     /// </summary>
     internal sealed class SpatialFilterDialog : ProcessingDialogBase
     {
@@ -31,8 +31,8 @@ namespace MxPlot.UI.Avalonia.Views
         /// </summary>
         /// <param name="owner">Parent window (used for centering).</param>
         /// <param name="isMultiFrame">
-        /// When <c>true</c>, shows the "This frame only" / "Sync source data" options.
-        /// When <c>false</c>, only "Sync source data" is shown (single-frame mode).
+        /// When <c>true</c>, shows the "This frame only" / "Live update" options.
+        /// When <c>false</c>, only "Live update" is shown (single-frame mode).
         /// </param>
         /// <param name="defaultKernel">Pre-selected kernel type when the dialog opens.</param>
         /// <param name="src">Source data, used only to decide whether to show the materialization warning.</param>
@@ -48,7 +48,7 @@ namespace MxPlot.UI.Avalonia.Views
         private SpatialFilterDialog(bool isMultiFrame, KernelType defaultKernel, IMatrixData? src)
             : base("Spatial Filter", width: 280, canResize: false, src: src,
                    thisFrameOnlyDefault: isMultiFrame ? false : (bool?)null, showReplaceData: false,
-                   showSyncSource: true)
+                   showLiveUpdate: true)
         {
             BuildContent(isMultiFrame, defaultKernel);
         }

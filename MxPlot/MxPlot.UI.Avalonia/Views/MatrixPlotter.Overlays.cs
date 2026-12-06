@@ -807,8 +807,22 @@ namespace MxPlot.UI.Avalonia.Views
             if (md == null) return;
 
             var series = BuildProfileSeries(line, md, entry.SourceView, entry.GroupAxisName);
-            for (int i = 0; i < series.Count; i++)
-                entry.Window.Plot.UpdatePointsAndFit(i, series[i].Points);
+            var plot = entry.Window.Plot;
+            var shown = plot.Series;
+            // The lightweight update applies only while the plot has the same series. Otherwise
+            // (the data now has another number of channels, for example) it is built again.
+            bool sameSeries = shown.Count == series.Count;
+            for (int i = 0; sameSeries && i < series.Count; i++)
+                sameSeries = shown[i].Name == series[i].Name;
+            if (sameSeries)
+            {
+                for (int i = 0; i < series.Count; i++)
+                    plot.UpdatePointsAndFit(i, series[i].Points);
+            }
+            else
+            {
+                plot.SetData(series, plot.XLabel, plot.YLabel, plot.PlotTitle);
+            }
 
             // Follow the interpolation in the title, unless the user has retitled the plot.
             string title = LineProfileTitle(line);

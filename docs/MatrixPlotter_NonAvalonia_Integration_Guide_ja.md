@@ -40,11 +40,11 @@ WinForms / WPF プロジェクトの `.csproj` に以下を追加します。
   <PackageReference Include="MxPlot" Version="0.1.0" />
   <!-- Avalonia Windows バックエンド（Win32 + Skia）-->
   <!-- ⚠️ バージョンは MxPlot.UI.Avalonia の依存 Avalonia と完全に一致させること -->
-  <PackageReference Include="Avalonia.Win32" Version="11.3.14" />
-  <PackageReference Include="Avalonia.Skia" Version="11.3.14" />
+  <PackageReference Include="Avalonia.Win32" Version="11.3.18" />
+  <PackageReference Include="Avalonia.Skia" Version="11.3.18" />
   <!-- WinForms のキーボードイベント転送に必要（WinFormsAvaloniaMessageFilter）-->
   <!-- 直接埋め込み（セクション 9）にも必要 -->
-  <PackageReference Include="Avalonia.Win32.Interoperability" Version="11.3.14" />
+  <PackageReference Include="Avalonia.Win32.Interoperability" Version="11.3.18" />
 </ItemGroup>
 ```
 
@@ -545,9 +545,9 @@ void OnNewSample(int ix, int iy, float value)
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Avalonia.Win32" Version="11.3.14" />
-  <PackageReference Include="Avalonia.Skia" Version="11.3.14" />
-  <PackageReference Include="Avalonia.Win32.Interoperability" Version="11.3.14" />
+  <PackageReference Include="Avalonia.Win32" Version="11.3.18" />
+  <PackageReference Include="Avalonia.Skia" Version="11.3.18" />
+  <PackageReference Include="Avalonia.Win32.Interoperability" Version="11.3.18" />
 </ItemGroup>
 ```
 

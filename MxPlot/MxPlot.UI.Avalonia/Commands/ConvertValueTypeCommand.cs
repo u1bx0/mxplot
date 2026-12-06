@@ -9,7 +9,7 @@ namespace MxPlot.UI.Avalonia.Commands
 {
     /// <summary>
     /// Converts every frame to another numeric type, optionally rescaling the values. The whole data is
-    /// converted, so there is no "This frame only", Sync or Composite handling.
+    /// converted, so there is no "This frame only", Live update or Composite handling.
     /// </summary>
     internal sealed class ConvertValueTypeCommand : IProcessingCommand
     {
@@ -20,7 +20,7 @@ namespace MxPlot.UI.Avalonia.Commands
 
             var (lutMin, lutMax) = host.DisplayedRange;
             var dialog = new ConvertValueTypeDialog(
-                data.ElementType.Name, lutMin, lutMax, srcData: data, isLinkWindow: host.IsReplaceBlocked);
+                data.ElementType.Name, lutMin, lutMax, srcData: data, isReplaceBlocked: host.IsReplaceBlocked);
             var choice = await dialog.ShowCenteredOnAsync(host.Owner, host.Owner);
             if (choice == null) return;
             var (targetType, doScale, replaceData, srcMin, srcMax, tgtMin, tgtMax) = choice.Value;

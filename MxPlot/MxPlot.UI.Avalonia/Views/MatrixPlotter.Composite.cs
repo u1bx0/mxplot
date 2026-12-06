@@ -90,15 +90,6 @@ namespace MxPlot.UI.Avalonia.Views
         /// </summary>
         private Button? _compositeRevertBtn;
 
-        /// <summary>Whether one shared range drives every channel, or each channel owns its own.</summary>
-        private enum CompositeRangeScope
-        {
-            /// <summary>A single Min/Max, owned by the header bar, applied to every channel.</summary>
-            Global,
-            /// <summary>Each channel evaluates and owns its own Min/Max.</summary>
-            ChannelWise,
-        }
-
         private CompositeRangeScope _compositeScope = CompositeRangeScope.Global;
 
         /// <summary>
@@ -140,74 +131,6 @@ namespace MxPlot.UI.Avalonia.Views
         /// active) produces a stale/zero position.
         /// </summary>
         private Button? ActiveHamburgerButton => _isCompositeMode ? _compositeHamburgerBtn : _hamburgerBtn;
-
-        // ---- Fixed default color palettes ------------------------------------
-
-        // Fluorescence-microscopy-conventional channel colors, ordered so that the channels a
-        // dataset is most likely to have are the furthest apart in hue (most datasets have 2-4):
-        //   1-2ch  Green + Magenta  -- 180° apart, the maximum possible, and the standard
-        //          colour-blind-safe substitute for the red/green pair.
-        //   1-3ch  + Cyan           -- the common green/magenta/cyan publication trio.
-        //   1-4ch  + Yellow         -- every pair still >= 60° apart.
-        // Pure primaries only: additive compositing relies on them, so desaturated tints would
-        // bleed across channels (same constraint as the clipboard RGB loader).
-        // Beyond this length, colors continue via even hue rotation.
-        private static readonly int[] FluorescenceDefaultColors =
-        {
-            unchecked((int)0xFF00FF00), // Green    120°
-            unchecked((int)0xFFFF00FF), // Magenta  300°
-            unchecked((int)0xFF00FFFF), // Cyan     180°
-            unchecked((int)0xFFFFFF00), // Yellow    60°
-            unchecked((int)0xFFFF0000), // Red        0°
-            unchecked((int)0xFF0000FF), // Blue     240°
-            unchecked((int)0xFFFF8000), // Orange    30°
-            unchecked((int)0xFF8000FF), // Violet   270°
-        };
-
-        private static int[] DefaultCompositeColors(int channelCount, Type valueType)
-        {
-            // byte + 3 channels reads as a classic RGB color image far more often than
-            // a 3-color fluorescence composite, so it gets the conventional RGB triplet.
-            if (valueType == typeof(byte) && channelCount == 3)
-            {
-                return new[]
-                {
-                    unchecked((int)0xFFFF0000), // Red
-                    unchecked((int)0xFF00FF00), // Green
-                    unchecked((int)0xFF0000FF), // Blue
-                };
-            }
-
-            var colors = new int[channelCount];
-            for (int i = 0; i < channelCount; i++)
-            {
-                colors[i] = i < FluorescenceDefaultColors.Length
-                    ? FluorescenceDefaultColors[i]
-                    : HsvToArgb(360.0 * i / channelCount);
-            }
-            return colors;
-        }
-
-        private static int HsvToArgb(double hueDegrees)
-        {
-            double h = hueDegrees / 60.0;
-            int hi = (int)Math.Floor(h) % 6;
-            double f = h - Math.Floor(h);
-            byte v = 255;
-            byte p = 0;
-            byte q = (byte)(255 * (1 - f));
-            byte t = (byte)(255 * f);
-            (byte r, byte g, byte b) = hi switch
-            {
-                0 => (v, t, p),
-                1 => (q, v, p),
-                2 => (p, v, t),
-                3 => (p, q, v),
-                4 => (t, p, v),
-                _ => (v, p, q),
-            };
-            return unchecked((int)0xFF000000) | (r << 16) | (g << 8) | b;
-        }
 
         // ---- Dirty tracking / snapshot ----------------------------------------
 
@@ -318,6 +241,8 @@ namespace MxPlot.UI.Avalonia.Views
         /// </summary>
         private void ResetCompositeUiState()
         {
+            // Leaving Composite this way closes the per-channel profiles too, as ExitCompositeMode does.
+            CloseChannelGroupedLineProfiles();
             _isCompositeMode = false;
             _compositeAxisDimIndex = -1;
             // Composite consumes the Channel axis, so the export menu's item set changes with it.
@@ -512,8 +437,8 @@ namespace MxPlot.UI.Avalonia.Views
                 _orthoPanel.ProjectionSelector.RaiseXySelection();
             }
 
-            // Fires Refreshed, which is what LinkedView-based followers (ROI View, Log Transform
-            // sync, Spatial Filter sync, ...) subscribe to - without it, switching LUT -> Composite
+            // Fires Refreshed, which is what FollowerLink-based followers (ROI View, Log Transform
+            // results, Spatial Filter results, ...) subscribe to - without it, switching LUT -> Composite
             // never reaches them, and they keep showing whatever they had before the switch until
             // some unrelated trigger (geometry change, frame move) happens to fire a recompute.
             Refresh();
@@ -546,7 +471,7 @@ namespace MxPlot.UI.Avalonia.Views
         // TryExtractCompositeFrameCube gives those call sites the whole Channel axis (every
         // channel at the current position of every other axis) to operate on instead, and
         // CaptureCompositeCubeState/ReenterCompositeMode let them put the result straight back
-        // into Composite mode (in place, or on a synced link window) instead of falling back
+        // into Composite mode (in place, or on a live window) instead of falling back
         // to a plain LUT view of channel 0.
 
         /// <summary>
@@ -707,19 +632,6 @@ namespace MxPlot.UI.Avalonia.Views
         ///   <item>The axis index, which does not survive the new axis object.</item>
         /// </list>
         /// </summary>
-        /// <summary>
-        /// Maps a composited axis's <see cref="Axis.Name"/> to the prefix used for its
-        /// auto-generated, 0-based tags (e.g. "Ch0", "Ch1", ...) when no tags/recipe were supplied.
-        /// Falls back to the axis's own name for axes with no dedicated prefix (e.g. "FOV0", "FOV1").
-        /// </summary>
-        private static string DefaultCompositeTagPrefix(string axisName) => axisName switch
-        {
-            "Channel" => "Ch",
-            "Z" => "Z",
-            "Time" => "T",
-            _ => axisName,
-        };
-
         private Axis PromoteToColorAxisIfNeeded(Axis channelAxis)
         {
             if (_currentData == null) return channelAxis;
@@ -739,7 +651,7 @@ namespace MxPlot.UI.Avalonia.Views
             bool refreezeAfterwards = frozenAxisName != null
                 && !frozenAxisName.Equals(channelAxis.Name, StringComparison.OrdinalIgnoreCase);
 
-            string prefix = DefaultCompositeTagPrefix(channelAxis.Name);
+            string prefix = CompositeDefaults.ChannelNamePrefix(channelAxis.Name);
             var tags = Enumerable.Range(0, channelAxis.Count).Select(i => $"{prefix}{i}").ToArray();
             // ColorAxis's constructor defaults Name to "Channel" -- overridden here so promoting an
             // arbitrary axis (Z, Time, ...) keeps its own identity instead of silently becoming
@@ -825,8 +737,8 @@ namespace MxPlot.UI.Avalonia.Views
             // See EnterCompositeMode's matching call for why.
             RefreshAllRegionStatistics();
 
-            // See EnterCompositeMode's matching call: fires Refreshed for LinkedView-based
-            // followers (ROI View, Log Transform sync, Spatial Filter sync, ...), which otherwise
+            // See EnterCompositeMode's matching call: fires Refreshed for FollowerLink-based
+            // followers (ROI View, Log Transform results, Spatial Filter results, ...), which otherwise
             // never learn that Composite -> LUT just happened here.
             Refresh();
         }
@@ -924,7 +836,7 @@ namespace MxPlot.UI.Avalonia.Views
         /// <summary>
         /// Builds the default recipe list for a freshly entered Composite session.
         /// Color priority: <see cref="ColorAxis.AssignedColors"/> when present, else the
-        /// byte+3ch RGB / fluorescence-palette rule in <see cref="DefaultCompositeColors"/>.
+        /// byte+3ch RGB / fluorescence-palette rule in <see cref="CompositeDefaults.CreateColors"/>.
         /// Min/Max per channel use the *current* frame's range for that channel (same
         /// definition as LUT mode's "Current" value-range mode) rather than a full Z/T-stack
         /// scan -- simpler and unambiguous when more than one non-Channel axis exists.
@@ -935,7 +847,7 @@ namespace MxPlot.UI.Avalonia.Views
             int count = channelAxis.Count;
             int[] colors = channelAxis is ColorAxis { HasAssignedColors: true } cc && cc.AssignedColors!.Count == count
                 ? cc.AssignedColors!.ToArray()
-                : DefaultCompositeColors(count, data.ElementType.Type);
+                : CompositeDefaults.CreateColors(count, data.ElementType.Type);
 
             var recipes = new List<BlendRecipe>(count);
             for (int c = 0; c < count; c++)
@@ -1079,111 +991,24 @@ namespace MxPlot.UI.Avalonia.Views
             return row;
         }
 
-        /// <summary>
-        /// The <c>[Composite]</c> button and its context menu: the Shared / Per-Channel range scope
-        /// plus the "Switch to LUT mode" command. It sits where LUT mode puts its LUT selector.
-        /// </summary>
+        /// <summary>The <c>[Composite]</c> button of the Composite header.</summary>
         private Button BuildCompositeMenuButton()
         {
-            var menuBtn = new Button
-            {
-                Content = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 3,
-                    Children =
-                    {
-                        new TextBlock { Text = "Composite", FontSize = 11, VerticalAlignment = VerticalAlignment.Center },
-                    },
-                },
-                Height = CompControlHeight,
-                MinHeight = 0,
-                Padding = new Thickness(6, 0),
-                Margin = new Thickness(4, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                Background = Brushes.Transparent,
-                BorderBrush = new SolidColorBrush(Color.FromArgb(120, 160, 160, 160)),
-                BorderThickness = new Thickness(1),
-            };
-            // Which axis is composited is no longer implied by the button's own label the way it
-            // was when Composite was Channel-only, so it needs to be spelled out for the user.
+            var menuBtn = new CompositeModeButton(
+                () => _compositeScope, SetCompositeScope, ExitCompositeMode, () => _lutSelector.SelectedPreview);
+            // Which axis is composited is not implied by the button's own label.
             string compositedAxisName = _compositeAxisDimIndex >= 0 && _currentData != null
                 && _compositeAxisDimIndex < _currentData.Dimensions.AxisCount
                 ? _currentData.Dimensions[_compositeAxisDimIndex].Name
                 : "?";
             ToolTip.SetTip(menuBtn, $"Composite axis: {compositedAxisName}\nValue range scope / switch back to LUT mode");
-
-            // Built fresh on every click so the checked item always mirrors _compositeScope, which
-            // can also change from outside this menu (e.g. CompositeRecipes assigned externally).
-            var menu = new ContextMenu();
-            menuBtn.ContextMenu = menu;
-            menuBtn.Click += (_, _) =>
-            {
-                menu.Items.Clear();
-
-                // Display text only: CompositeRangeScope's member names ("Global"/"ChannelWise") are
-                // also what gets written to mxplot.composite.scope via ToString(), so they stay as-is.
-                void AddScopeItem(CompositeRangeScope scope, string label, string description)
-                {
-                    var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, -24, 0) };
-                    header.Children.Add(new TextBlock
-                    {
-                        Text = label,
-                        FontSize = 11,
-                        MinWidth = 100,
-                        VerticalAlignment = VerticalAlignment.Center,
-                    });
-                    header.Children.Add(new TextBlock
-                    {
-                        Text = description,
-                        FontSize = 10,
-                        Foreground = new SolidColorBrush(Color.FromRgb(140, 140, 140)),
-                        VerticalAlignment = VerticalAlignment.Center,
-                    });
-                    // The selected entry is marked in the icon slot (not with MenuItem's own toggle
-                    // glyph) so the dot and the "Switch to LUT mode" icon share one column. The
-                    // unchecked entry gets an empty placeholder of the same size to keep the labels
-                    // aligned.
-                    // PathIcon stretches the geometry to its own size, so the dot is drawn small inside
-                    // a 14x14 slot rather than sized by the geometry.
-                    var marker = new Border { Width = 14, Height = 14 };
-                    if (_compositeScope == scope)
-                        marker.Child = new PathIcon { Data = MenuIcons.RadioDot, Width = 8, Height = 8 };
-                    var item = new MenuItem { Header = header, Icon = marker };
-                    item.Click += (_, _) => SetCompositeScope(scope);
-                    menu.Items.Add(item);
-                }
-
-                AddScopeItem(CompositeRangeScope.Global, "Shared range", "One Min/Max for all channels");
-                AddScopeItem(CompositeRangeScope.ChannelWise, "Per-channel range", "Each channel keeps its own");
-
-                menu.Items.Add(new Separator());
-                var switchToLut = new MenuItem
-                {
-                    Header = "Switch to LUT mode",
-                    // The LUT the window returns to, drawn as its colorbar swatch.
-                    Icon = _lutSelector.SelectedPreview is { } lutPreview
-                        ? new Image { Source = lutPreview, Width = 14, Height = 14, Stretch = Stretch.Fill }
-                        : new PathIcon { Data = MenuIcons.Palette, Width = 14, Height = 14 },
-                    FontSize = 11,
-                };
-                switchToLut.Click += (_, _) => ExitCompositeMode();
-                menu.Items.Add(switchToLut);
-
-                menu.PlacementTarget = menuBtn;
-                menu.Placement = PlacementMode.AnchorAndGravity;
-                menu.PlacementAnchor = PopupAnchor.BottomLeft;
-                menu.PlacementGravity = PopupGravity.BottomRight;
-                menu.Open(menuBtn);
-            };
             return menuBtn;
         }
 
         /// <summary>
         /// Returns the composited axis's tag for <paramref name="index"/> (e.g. "Red", "GFP") when
         /// the axis is a <see cref="TaggedAxis"/>, else falls back to the same
-        /// <see cref="DefaultCompositeTagPrefix"/>-based name <see cref="PromoteToColorAxisIfNeeded"/>
+        /// <see cref="CompositeDefaults.ChannelNamePrefix"/>-based name <see cref="PromoteToColorAxisIfNeeded"/>
         /// would have generated (e.g. "Ch0", "Z0").
         /// </summary>
         private string GetChannelDisplayName(int index)
@@ -1194,7 +1019,7 @@ namespace MxPlot.UI.Avalonia.Views
                 : null;
             if (channelAxis is TaggedAxis tagged && index < tagged.Tags.Count)
                 return tagged.Tags[index];
-            return $"{DefaultCompositeTagPrefix(channelAxis?.Name ?? "Channel")}{index}";
+            return $"{CompositeDefaults.ChannelNamePrefix(channelAxis?.Name ?? "Channel")}{index}";
         }
 
         /// <summary>
@@ -1232,7 +1057,7 @@ namespace MxPlot.UI.Avalonia.Views
             // Composite is no longer restricted to the Channel axis (see ColorCoded_View_InitialDesign.md
             // section 3.3.7), so this panel can now realistically see far more than the 2-4 rows it was
             // originally sized for. A ScrollViewer keeps it usable instead of pushing the rest of the
-            // window off-screen; DefaultCompositeColors already degrades gracefully past 8 channels
+            // window off-screen; CompositeDefaults already degrades gracefully past 8 channels
             // (even hue rotation), so no hard cap on channel count is needed alongside this.
             var scroller = new ScrollViewer
             {
@@ -1512,7 +1337,7 @@ namespace MxPlot.UI.Avalonia.Views
 
         /// <summary>
         /// Shows the data in <paramref name="mode"/> and brings everything that depends on it up to date,
-        /// including sync windows that follow this window's value mode.
+        /// including live windows that follow this window's value mode.
         /// </summary>
         internal void SetComplexValueMode(ComplexValueMode mode)
         {

@@ -53,10 +53,10 @@ namespace MxPlot.UI.Avalonia.Views
             string alongLabel,
             string axisName,
             IReadOnlyList<Axis> axes,
-            bool isLinkWindow = false,
+            bool isReplaceBlocked = false,
             ColorCodedBakeInfo? colorCoded = null)
         {
-            var dlg = new CreateProjectionDialog(initialMode, planeLabel, alongLabel, axisName, axes, isLinkWindow, colorCoded);
+            var dlg = new CreateProjectionDialog(initialMode, planeLabel, alongLabel, axisName, axes, isReplaceBlocked, colorCoded);
             return dlg.ShowDialog<CreateProjectionParameters?>(owner);
         }
 
@@ -66,9 +66,9 @@ namespace MxPlot.UI.Avalonia.Views
             string alongLabel,
             string axisName,
             IReadOnlyList<Axis> axes,
-            bool isLinkWindow,
+            bool isReplaceBlocked,
             ColorCodedBakeInfo? colorCoded)
-            : base($"Create {planeLabel} Projected Data", width: 340, isLinkWindow: isLinkWindow)
+            : base($"Create {planeLabel} Projected Data", width: 340, isReplaceBlocked: isReplaceBlocked)
         {
             const double LW = 90;
 

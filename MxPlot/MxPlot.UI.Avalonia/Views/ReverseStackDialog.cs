@@ -18,14 +18,14 @@ namespace MxPlot.UI.Avalonia.Views
         /// <param name="AxisName">The axis to reverse along, or <see langword="null"/> for all frames.</param>
         internal sealed record ReverseStackParameters(string? AxisName);
 
-        internal static Task<DialogAnswer<ReverseStackParameters>?> ShowAsync(Window owner, IReadOnlyList<Axis> axes, bool isLinkWindow = false, IMatrixData? src = null)
+        internal static Task<DialogAnswer<ReverseStackParameters>?> ShowAsync(Window owner, IReadOnlyList<Axis> axes, bool isReplaceBlocked = false, IMatrixData? src = null)
         {
-            var dlg = new ReverseStackDialog(axes, isLinkWindow, src);
+            var dlg = new ReverseStackDialog(axes, isReplaceBlocked, src);
             return dlg.ShowDialog<DialogAnswer<ReverseStackParameters>?>(owner);
         }
 
-        private ReverseStackDialog(IReadOnlyList<Axis> axes, bool isLinkWindow, IMatrixData? src)
-            : base("Reverse Stack", isLinkWindow: isLinkWindow, src: src)
+        private ReverseStackDialog(IReadOnlyList<Axis> axes, bool isReplaceBlocked, IMatrixData? src)
+            : base("Reverse Stack", isReplaceBlocked: isReplaceBlocked, src: src)
         {
             const double LW = 80;
 

@@ -22,17 +22,17 @@ namespace MxPlot.UI.Avalonia.Views
         // ── Factory ───────────────────────────────────────────────────────────
 
         internal static Task<DialogAnswer<NormalizeParameters>?> ShowAsync(
-            Window owner, bool isMultiFrame, IMatrixData? src, bool isLinkWindow = false)
+            Window owner, bool isMultiFrame, IMatrixData? src, bool isReplaceBlocked = false)
         {
-            var dlg = new NormalizeDialog(isMultiFrame, src, isLinkWindow);
+            var dlg = new NormalizeDialog(isMultiFrame, src, isReplaceBlocked);
             return dlg.ShowDialog<DialogAnswer<NormalizeParameters>?>(owner);
         }
 
         // ── Construction ──────────────────────────────────────────────────────
 
-        private NormalizeDialog(bool isMultiFrame, IMatrixData? src, bool isLinkWindow)
-            : base("Normalize", isLinkWindow: isLinkWindow, src: src, thisFrameOnlyDefault: isMultiFrame ? false : (bool?)null,
-                   showSyncSource: true)
+        private NormalizeDialog(bool isMultiFrame, IMatrixData? src, bool isReplaceBlocked)
+            : base("Normalize", isReplaceBlocked: isReplaceBlocked, src: src, thisFrameOnlyDefault: isMultiFrame ? false : (bool?)null,
+                   showLiveUpdate: true)
         {
             bool isVirtual = src?.IsVirtual == true;
             // ── "Normalize to:" row ───────────────────────────────────────────

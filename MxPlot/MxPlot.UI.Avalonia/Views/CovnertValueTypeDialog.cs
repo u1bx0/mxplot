@@ -48,13 +48,12 @@ namespace MxPlot.UI.Avalonia.Views
         private static string? _lastTgtMin;
         private static string? _lastTgtMax;
 
-        /// <param name="isLinkWindow">
-        /// Whether the owning window is itself being kept live by a Log Transform / Spatial
-        /// Filter sync — if so, "Replace current data" is disabled, since that window's content
-        /// is auto-recomputed from its source and would just be overwritten again on the next update.
+        /// <param name="isReplaceBlocked">
+        /// Whether "Replace data" is disabled: the window is updated from a source window, so its content
+        /// would be overwritten again, or its host does not allow the data to be replaced.
         /// </param>
-        internal ConvertValueTypeDialog(string srcTypeName, double lutMin, double lutMax, IMatrixData? srcData = null, bool isLinkWindow = false)
-            : base("Convert Value Type", width: 340, isLinkWindow: isLinkWindow, src: srcData)
+        internal ConvertValueTypeDialog(string srcTypeName, double lutMin, double lutMax, IMatrixData? srcData = null, bool isReplaceBlocked = false)
+            : base("Convert Value Type", width: 340, isReplaceBlocked: isReplaceBlocked, src: srcData)
         {
             _srcTypeName = srcTypeName;
             _lutMin = lutMin;

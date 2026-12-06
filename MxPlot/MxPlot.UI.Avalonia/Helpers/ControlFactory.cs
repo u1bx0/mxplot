@@ -116,7 +116,7 @@ namespace MxPlot.UI.Avalonia.Helpers
         /// <summary>
         /// Creates an indented child menu item button (extra left indent, optional tooltip).
         /// </summary>
-        internal static Button MakeChildMenuItem(string text, Action onClick,
+        public static Button MakeChildMenuItem(string text, Action onClick,
             string? hint = null, Geometry? icon = null, double fontSize = 12, double itemHeight = 20,
             bool enabled = true)
         {
@@ -206,7 +206,7 @@ namespace MxPlot.UI.Avalonia.Helpers
         /// Creates a collapsible menu group: bold header button with ∧/∨ toggle arrow
         /// and a child <see cref="StackPanel"/> that shows/hides on click.
         /// </summary>
-        internal static Control MakeMenuGroup(string header, Control[] items,
+        public static Control MakeMenuGroup(string header, Control[] items,
             Geometry? icon = null, double headerFontSize = 12, double arrowFontSize = 10,
             double itemHeight = 20,
             bool initiallyExpanded = true, double indent = 0,
@@ -220,7 +220,7 @@ namespace MxPlot.UI.Avalonia.Helpers
         /// outside, for callers that need to drive several groups at once (e.g. a tab's
         /// "Expand All" / "Collapse All" context menu).
         /// </summary>
-        internal static Control MakeMenuGroup(string header, Control[] items,
+        public static Control MakeMenuGroup(string header, Control[] items,
             out Action<bool> setExpanded,
             Geometry? icon = null, double headerFontSize = 12, double arrowFontSize = 10,
             double itemHeight = 20,

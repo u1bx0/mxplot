@@ -1,20 +1,32 @@
 ﻿# MxPlot Extension Development Guide
 
-**Version Date:** 2026-09-23  
+**Version Date:** 2026-12-01  
 **Audience:** Developers who want to extend MxPlot via external DLLs
 
 ---
 
 ## 1. Introduction
 
-MxPlot has three external extension points.
+MxPlot has four external extension points.
 By placing a DLL in the appropriate directory you can add functionality without recompiling the application.
 
 | Extension Point | What you can add | Required reference |
 |---|---|---|
 | **IMatrixDataReader / IMatrixDataWriter** | File format support | `MxPlot.Core` only |
-| **IMatrixPlotterPlugin** | Commands in the MatrixPlotter Plugins tab | `MxPlot.UI.Avalonia` |
+| **IMatrixPlotterPlugin** | Own processing of the data a MatrixPlotter holds (Plugins tab) | `MxPlot.UI.Avalonia` |
+| **IMatrixPlotterFeature** (0.8.0 and later) | Enhancements that start from a MatrixPlotter, including UI (menu item) | `MxPlot.UI.Avalonia` |
 | **IMxPlotAppPlugin** | Commands in the MxPlot.App (dashboard) Tools menu | `MxPlot.App` |
+
+### Plugin or feature
+
+| You want to | Use |
+|---|---|
+| Do something with the `MatrixData<T>` a window holds: take the data, process it, return or show the result | `IMatrixPlotterPlugin`, the simple entry point (§4) |
+| Do something that needs the `MatrixPlotter` itself: its display settings, following its changes, linked windows, added UI | `IMatrixPlotterFeature` (§5) |
+
+**A plugin does not reach into the window.** `IMatrixPlotterContext.Owner` is there to be the owner of dialogs.
+Casting it to `MatrixPlotter` makes almost anything possible, but it is outside the plugin contract and may break
+with any version. Write such a thing as a feature.
 
 ---
 
@@ -26,7 +38,8 @@ By placing a DLL in the appropriate directory you can add functionality without 
 | `MatrixPlotterPluginRegistry.LoadFromDirectory()` | ✅ Working | Called automatically at startup |
 | `MxPlotAppPluginRegistry.LoadFromDirectory()` | ✅ Working | Called automatically at startup |
 | `FormatRegistry` startup auto-scan | ✅ Working | Auto-detects `MxPlot.Extensions.*.dll` |
-| Plugin Registry startup auto-scan | ✅ Working | MxPlot.App scans the `plugins/` folder of every add-on root automatically (see §8) |
+| Plugin Registry startup auto-scan | ✅ Working | MxPlot.App scans the `plugins/` folder of every add-on root automatically (see §9) |
+| Feature auto-scan | ✅ Working (0.8.0 and later) | Same folders; registered in `MatrixPlotterFeatureRegistry` |
 
 ---
 
@@ -341,8 +354,13 @@ No application code changes are required.
 
 ### 4.1 Overview
 
-Adds commands to the **Plugins tab** of the MatrixPlotter window.
-Best suited for "process the currently displayed data" scenarios.
+The extension point for **your own processing of the data a MatrixPlotter holds**. A plugin adds a command to the
+**Plugins tab** of the window and works through `IMatrixPlotterContext`: the data, the display range, new result
+windows, and rendering of frames. It may show its own dialogs and windows.
+
+To enhance the window itself, for example with a viewer that follows its display settings, use a
+[feature](#5-matrixplotter-feature-imatrixplotterfeature) instead. If the data and the context are enough, write
+a plugin.
 
 ### 4.2 Project Setup
 
@@ -391,10 +409,10 @@ public string? GroupName => "Deconvolution";
 public string CommandName => "Wiener Filter";
 ```
 
-#### Opening a Window That Follows the Source (Synced)
+#### Opening a Window That Follows the Source (Live)
 
 `ctx.WindowService.ShowMatrixPlotter` opens a Window that shows a fixed result. To open one that stays up to
-date with the source Window, call `ctx.ShowSyncedMatrixPlotter`. The new Window is recomputed by your
+date with the source Window, call `ctx.ShowLiveMatrixPlotter`. The new Window is recomputed by your
 transform whenever the source's active frame changes or its data is refreshed, and it closes together with
 the source.
 
@@ -403,7 +421,7 @@ public void Run(IMatrixPlotterContext ctx)
 {
     var initial = new MatrixData<double>(ctx.Data.XCount, ctx.Data.YCount);
 
-    IDisposable handle = ctx.ShowSyncedMatrixPlotter(initial, "Doubled", (input, ct) =>
+    IDisposable handle = ctx.ShowLiveMatrixPlotter(initial, "Doubled", (input, ct) =>
     {
         // input.Frame  : the active frame (the whole channel cube while the source is in Composite mode)
         // input.Source : the source's complete data, for a transform that needs other frames too
@@ -418,7 +436,7 @@ public void Run(IMatrixPlotterContext ctx)
 ```
 
 - The transform runs on a background thread. A call still running when the source changes again is cancelled
-  through `ct`, so observe it in long computations. Call `ShowSyncedMatrixPlotter` itself on the UI thread.
+  through `ct`, so observe it in long computations. Call `ShowLiveMatrixPlotter` itself on the UI thread.
 - Treat `input` as read-only.
 - Returning `null` leaves the Window as it is for that change.
 - The result may differ from `initial` in type and shape.
@@ -440,18 +458,105 @@ MatrixPlotterPluginRegistry.LoadFromDirectory(pluginsDir);
 ```
 
 MxPlot.App loads plugins automatically at startup. Just place the plugin DLL in a `plugins/` folder
-of an add-on root (see §8).
+of an add-on root (see §9).
 
 ---
 
-## 5. MxPlot.App Plugin (IMxPlotAppPlugin)
+## 5. MatrixPlotter Feature (IMatrixPlotterFeature)
 
 ### 5.1 Overview
+
+The extension point for **enhancements that start from a MatrixPlotter, including UI**, such as another kind of
+viewer. A feature adds a menu item (currently in the View group of the Data tab) and receives the `MatrixPlotter`
+itself, so it can use the public API of the window: read its data and display settings, follow its changes, and
+open windows linked to it. Available in 0.8.0 and later.
+
+### 5.2 Project Setup
+
+The same as for a plugin (§4.2): a class library that references the `MxPlot.UI.Avalonia` package.
+
+### 5.3 Implementation Example
+
+```csharp
+using Avalonia.Controls;
+using MxPlot.UI.Avalonia;
+using MxPlot.UI.Avalonia.Features;
+using MxPlot.UI.Avalonia.Views;
+
+namespace MyCompany.MxPlotFeature.Statistics
+{
+    public sealed class StatisticsFeature : IMatrixPlotterFeature
+    {
+        public string Label => "Open Statistics View";
+        public FeatureMenuLocation Location => FeatureMenuLocation.DataView;
+        public string? Description => "Shows statistics in a window linked to this one.";
+
+        // null: the item is enabled. Otherwise the item is disabled and shows the reason.
+        public string? WhyUnavailable(MatrixPlotter plotter)
+            => plotter.MatrixData is null ? "There is no data." : null;
+
+        public void Open(MatrixPlotter plotter)
+        {
+            var window = new StatisticsWindow(plotter);   // your own Avalonia Window
+            plotter.Closed += OnSourceClosed;
+            window.Closed += (_, _) => plotter.Closed -= OnSourceClosed;
+
+            // Let a dashboard such as MxPlot.App list the window under its source.
+            PlotWindowNotifier.NotifyCreated(window);
+            PlotWindowNotifier.SetParentLink(window, plotter);
+            window.Show();
+
+            void OnSourceClosed(object? sender, EventArgs e) => window.Close();
+        }
+    }
+}
+```
+
+One instance of a feature serves every window, so keep state that belongs to a window with that window (for
+example in a `ConditionalWeakTable<MatrixPlotter, T>`). `WhyUnavailable` is called whenever the menu is built, so
+it must return quickly.
+
+### 5.4 Following the Source Window
+
+| Event of `MatrixPlotter` | Use |
+|---|---|
+| `MatrixDataChanged`, `Closed` | The window shows other data, or is gone |
+| `Refreshed` | Redraw. Check `MatrixData` as well: a window that follows another one replaces its data without `MatrixDataChanged` |
+| `ViewUpdated`, `ViewModel.PropertyChanged` | The display settings changed. Read them afterwards (`Dispatcher.UIThread.Post`), because not all of them are updated when the event is raised |
+
+Do not dispose the data of the source window, and unsubscribe when your window closes.
+
+### 5.5 Registration
+
+```csharp
+// Direct, for an application that embeds MatrixPlotter
+MatrixPlotterFeatureRegistry.Add(new StatisticsFeature());
+
+// All features of an assembly
+MatrixPlotterFeatureRegistry.LoadFromAssembly(assembly);
+```
+
+MxPlot.App registers features from the `plugins/` folder of every add-on root at startup (§9).
+
+### 5.6 Versions and Dependencies
+
+This applies to plugins and features alike.
+
+- The application has to use the same version of the MxPlot libraries as the one referenced, or a newer one.
+- A feature can depend on much more of the API than a plugin does. Rebuild and check it after upgrading MxPlot.
+- A class library does not copy the DLLs of its NuGet dependencies to its output by default. Set
+  `CopyLocalLockFileAssemblies` to `true`, and place the DLLs the application does not ship next to yours.
+
+---
+
+## 6. MxPlot.App Plugin (IMxPlotAppPlugin)
+
+### 6.1 Overview
 
 Adds commands to the **☰ → Tools menu** of the MxPlot dashboard.
 Has access to all currently open datasets; suited for cross-window processing or batch export.
 
-### 5.2 Project Setup
+### 6.2 Project Setup
 
 `MxPlot.App` is the reference application, not a library, and is not published as a NuGet package.
 `IMxPlotAppPlugin`/`IMxPlotAppContext` instead live in `MxPlot.App.Plugins`, a small package with no
@@ -472,7 +577,7 @@ other dependency, published just for this purpose:
 </Project>
 ```
 
-### 5.3 Implementation Example
+### 6.3 Implementation Example
 
 ```csharp
 using MxPlot.App.Plugins;
@@ -523,7 +628,7 @@ public async void Run(IMxPlotAppContext ctx)
 }
 ```
 
-### 5.4 Registration
+### 6.4 Registration
 
 ```csharp
 MxPlotAppPluginRegistry.AddPlugin(new BatchCsvExportPlugin());
@@ -534,28 +639,29 @@ MxPlotAppPluginRegistry.LoadFromDirectory(pluginsDir);
 ```
 
 MxPlot.App loads plugins automatically at startup. If you use MxPlot.App as-is, just place the plugin
-DLL in a `plugins/` folder of an add-on root (see §8) — nothing else to do. Direct registration (`AddPlugin`)
+DLL in a `plugins/` folder of an add-on root (see §9) — nothing else to do. Direct registration (`AddPlugin`)
 is for a custom host app that embeds `MatrixPlotter`/`MxPlot.UI.Avalonia` without MxPlot.App's own
 directory scan, or a plugin compiled directly into the host rather than shipped as a separate DLL.
 
 ---
 
-## 6. Mixing Multiple Extensions in One DLL
+## 7. Mixing Multiple Extensions in One DLL
 
 ```csharp
 // MxPlot.Extensions.MyCompanyTools.dll
 public class MyPropFormat    : IMatrixDataReader      { ... }  // ① File format (auto-registered)
 public class MyAnalysisPlugin: IMatrixPlotterPlugin   { ... }  // ② MatrixPlotter plugin
 public class MyBatchPlugin   : IMxPlotAppPlugin          { ... }  // ③ MxPlot.App plugin
+public class MyViewerFeature : IMatrixPlotterFeature     { ... }  // ④ MatrixPlotter feature
 ```
 
 Each Registry selects only the types implementing its own interface, so mixing is safe. MxPlot.App
-reads every DLL in a `plugins/` folder for all of these (file formats, MatrixPlotter plugins and export
-plugins, MxPlot.App plugins), so a mixed DLL only has to be placed there, under any name.
+reads every DLL in a `plugins/` folder for all of these (file formats, MatrixPlotter plugins, export
+plugins and features, MxPlot.App plugins), so a mixed DLL only has to be placed there, under any name.
 
 ---
 
-## 7. Current Limitations and Future Extension Points
+## 8. Current Limitations and Future Extension Points
 
 The following are **intentionally not exposed** at this time.
 
@@ -566,14 +672,14 @@ The following are **intentionally not exposed** at this time.
 | Data replacement (Volume op) | Plugin swaps displayed data in MatrixPlotter | Add `IMatrixPlotterVolumeContext` in future |
 | MxView behavior hooks | Intercept pointer/key events | Under careful consideration |
 
-MxPlot's extension API follows the **allowlist-context** principle: `MatrixPlotter` and `MxView`
-objects are never handed directly to plugins. Future extensions will always be added as thin
-abstract interfaces to protect plugins from internal refactoring and to keep the same DLL
-working across Avalonia and WinForms hosts.
+MxPlot's plugin API follows the **allowlist-context** principle: a plugin is given a context, not the
+`MatrixPlotter` or `MxView` objects. Additions for plugins will be made as thin abstract interfaces, to protect
+plugins from internal refactoring and to keep the same DLL working across Avalonia and WinForms hosts. An
+enhancement that needs the window itself is a feature (§5).
 
 ---
 
-## 8. Deployment Summary
+## 9. Deployment Summary
 
 ### Add-on roots
 
@@ -582,7 +688,7 @@ MxPlot.App reads add-ons from every *add-on root*, nearest first. Every root has
 | What | Where in a root | Naming |
 |---|---|---|
 | File-format extensions | Directly in the root, or in the `plugins/` folder | `MxPlot.Extensions.{Name}.dll` in the root; any name in `plugins/` |
-| Plugins (MatrixPlotter and MxPlot.App) | The `plugins/` folder | Any (`*.dll`) |
+| Plugins (MatrixPlotter and MxPlot.App) and features | The `plugins/` folder | Any (`*.dll`) |
 | Custom LUTs | The `LUTs/` folder | `*.mlut` (file format: [Custom LUTs](./MxPlotUIAvalonia_Overview.md#custom-lookup-tables-luts)) |
 
 | Root | Where |
@@ -625,9 +731,10 @@ application itself ships (for example a shared library that ended up in a plugin
 |---|---|---|
 | File format DLL | `MxPlot.Extensions.{Name}.dll` in a root, or any name in `plugins/` | ✅ Directly in an add-on root (scanned by `FormatRegistry`), or in the `plugins/` folder |
 | MatrixPlotter plugin DLL | Any (`*.dll`) | ✅ `plugins/` of an add-on root, scanned by MxPlot.App at startup |
+| MatrixPlotter feature DLL | Any (`*.dll`) | ✅ Same as above |
 | MxPlot.App plugin DLL | Any (`*.dll`) | ✅ Same as above |
 
 `LoadFromDirectory()` and `LoadFromAssembly()` are generic APIs — they aren't hardcoded to `plugins/`.
 MxPlot.App just calls them for the `plugins/` folder of each add-on root at startup, so a plugin DLL placed
-there is auto-detected as long as you're using MxPlot.App as-is (see §4.4 / §5.4). A host that does its own
+there is auto-detected as long as you're using MxPlot.App as-is (see §4.4 / §6.4). A host that does its own
 scanning can use `AddOnFolders` (`MxPlot.UI.Avalonia.AddOns`) to get the same roots.

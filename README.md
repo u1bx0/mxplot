@@ -9,7 +9,7 @@
 **High-Performance Multi-Axis Matrix Visualization Ecosystem**
 
 [![.NET](https://img.shields.io/badge/.NET-10.0%20%7C%208.0-blue)](https://dotnet.microsoft.com/)
-[![Package](https://img.shields.io/badge/version-0.7.0-orange)](https://github.com/u1bx0/mxplot/releases)
+[![Package](https://img.shields.io/badge/version-0.8.0-orange)](https://github.com/u1bx0/mxplot/releases)
 [![NuGet Version](https://img.shields.io/nuget/v/MxPlot?style=flat-square&color=blue)](https://www.nuget.org/packages/MxPlot)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -51,8 +51,8 @@ with a focus on high throughput, physical coordinate integrity, and seamless UI 
 | ✏️ ROI & overlays | Line, Rectangle, Oval with live statistics |
 | 📊 Built-in profile plots | Arbitrary-angle line profiles with Gaussian/Lorentzian fit |
 | 🪟 Multi-window dashboard | Sync, tile, and link multiple datasets |
-| 🧩 Processing menu | Filter, Normalize, Log Transform, FFT, Resample, Transpose and more — apply once, or keep a result live-synced to its source |
-| 🧮 Calculator / Create Data | New data from a formula, optionally reading other windows (`m1 - m2`) |
+| 🧩 Processing menu | Filter, Normalize, Log Transform, FFT, Resample, Transpose and more — apply once, or keep a result following its source (Live update) |
+| 🧮 Calculator / Create Data | New data from a formula (real or complex), optionally reading other windows (`m1 - m2`) |
 | ✂️ Crop / Substack | Extract Z-range or 3D volume regions |
 | 🔌 Extensible | File formats and tools via plugin DLL, custom LUTs/colormaps by dropping in a palette file |
 
@@ -281,7 +281,7 @@ For **scripts, console tools, and notebook cells** — anything without a pre-ex
 
 ```csharp
 // app.cs — a .NET 10 file-based app (dotnet run app.cs)
-#:package MxPlot@0.7.0
+#:package MxPlot@0.8.0
 
 using MxPlot.Core;
 using MxPlot.UI.Avalonia;
@@ -299,6 +299,14 @@ For advanced usage of `MatrixPlotter`, see the **[MatrixPlotter Usage Guide](./d
 
 
 ## 📊 Version History
+
+**v0.8.0** (Linked / Live / Sync vocabulary, complex and named values in formulas, MatrixPlotter features)
+- 🔗 **Linked, Live and Sync**: "Sync source data" and "Keep updated" are now **Live update**, and Open Synced View is now **Open Linked View**. A Sync window gains a Sync scales button.
+- 🧮 **Formulas**: Calculator and Create Data compute with complex values and can name values (`result; name = expression`); the formula box takes several lines. Edit Formula is a dialog that stays open, and Update writes into the existing data when its shape is the same.
+- 🌀 **FFT**: The result can be output as one component, and a Composite channel cube stays Composite.
+- 🧱 **MatrixPlotter Features**: `IMatrixPlotterFeature` lets an optional part of MxPlot add a menu item to every `MatrixPlotter` window (see the [Extensions Guide](./docs/MxPlot_Extensions_Guide.md)).
+- 🐞 **Fixes**: A value range with ±Infinity no longer crashes rendering.
+- ⚠️ **Breaking Changes**: `ShowSyncedMatrixPlotter` → `ShowLiveMatrixPlotter`, `PlotSyncInput` → `PlotLiveInput`, and two `MatrixPlotter` members renamed. See [CHANGELOG.md](./CHANGELOG.md) for the full list.
 
 **v0.7.0** (Add-on folders, animated GIF / WebP, Calculator)
 - 📦 **Add-on Folders (New)**: Plugins, file-format extensions and custom LUTs share one layout under each add-on root (`MxPlot.Extensions.*.dll`, a `plugins/` folder and a `LUTs/` folder). MxPlot.App loads every DLL in `plugins/`, and Tools > Open Add-ons Folder shows where they go.

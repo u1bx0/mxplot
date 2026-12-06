@@ -5,6 +5,7 @@ using MxPlot.Core;
 using MxPlot.UI.Avalonia.Helpers;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace MxPlot.UI.Avalonia.Overlays.Shapes
@@ -31,6 +32,12 @@ namespace MxPlot.UI.Avalonia.Overlays.Shapes
         /// Set by <see cref="MatrixPlotter"/> when this object is added to an overlay manager.
         /// </summary>
         public IMatrixData? DataContext { get; set; }
+
+        /// <summary>
+        /// The axes whose indices and positions the format tokens read, in place of the axes of
+        /// <see cref="DataContext"/>. For a host that keeps the position of each axis itself.
+        /// </summary>
+        public IReadOnlyList<Axis>? Axes { get; set; }
 
         /// <summary>
         /// Menu entry for "Edit…".
@@ -89,48 +96,47 @@ namespace MxPlot.UI.Avalonia.Overlays.Shapes
             return rect.Contains(location) ? HandleType.Body : HandleType.None;
         }
 
+        // {axis:kind} with an optional decimals, where the axis is a number or a name: {p}, {N:i}, {Name:pF2}
+        private static readonly Regex TokenPattern = new(@"\{(?:(\d+|[A-Za-z_][A-Za-z0-9_]*):)?([ip])(?:F(\d+))?\}");
+
         /// <summary>
-        /// Resolves format tokens in <see cref="Text"/> against the current axis state of <see cref="DataContext"/>.
+        /// Resolves format tokens in <see cref="Text"/> against the current axis state of <see cref="Axes"/>, or of
+        /// <see cref="DataContext"/> when <see cref="Axes"/> is not set.
         /// </summary>
         /// <remarks>
-        /// Supported tokens:
+        /// Supported tokens, where an axis is given by its order N or by its name (not case sensitive):
         /// <c>{i}</c> = index of axis 0,
         /// <c>{p}</c> = value of axis 0,
-        /// <c>{N:i}</c> = index of axis N,
-        /// <c>{N:p}</c> = value of axis N,
-        /// <c>{N:pFn}</c> = value of axis N formatted to n decimal places.
+        /// <c>{N:i}</c> or <c>{Name:i}</c> = index of the axis,
+        /// <c>{N:p}</c> or <c>{Name:p}</c> = value of the axis,
+        /// <c>{N:pFn}</c> or <c>{Name:pFn}</c> = value of the axis formatted to n decimal places.
+        /// A token of an axis that does not exist gives <c>NaN</c>.
         /// </remarks>
-        private string GetFormattedText()
+        internal string GetFormattedText()
         {
-            if (DataContext == null || DataContext.Axes.Count == 0 || !Text.Contains('{'))
+            var axes = Axes ?? DataContext?.Axes;
+            if (axes == null || axes.Count == 0 || !Text.Contains('{'))
                 return Text;
             try
             {
-                return Regex.Replace(Text, @"\{((\d*:|)[ip](F\d)*)\}", m =>
+                return TokenPattern.Replace(Text, m =>
                 {
-                    string inner = m.Groups[1].Value;
-                    int axisOrder;
-                    string v;
-                    if (inner.Contains(':'))
-                    {
-                        var parts = inner.Split(':', 2);
-                        axisOrder = int.Parse(parts[0]);
-                        v = parts[1];
-                    }
+                    Axis? axis = null;
+                    string spec = m.Groups[1].Value;
+                    if (spec.Length == 0)
+                        axis = axes[0];
+                    else if (char.IsDigit(spec[0]))
+                        axis = int.TryParse(spec, out int order) && order < axes.Count ? axes[order] : null;
                     else
-                    {
-                        axisOrder = 0;
-                        v = inner;
-                    }
-                    if (axisOrder >= DataContext.Axes.Count)
+                        axis = axes.FirstOrDefault(a => string.Equals(a.Name, spec, StringComparison.OrdinalIgnoreCase));
+                    if (axis == null)
                         return "NaN";
-                    if (v.StartsWith("i", StringComparison.OrdinalIgnoreCase))
-                        return DataContext.Axes[axisOrder].Index.ToString();
-                    double pos = DataContext.Axes[axisOrder].Value;
-                    var dp = v.Split('F', 2);
-                    if (dp.Length == 2 && int.TryParse(dp[1], out int decimals))
-                        return pos.ToString($"F{decimals}");
-                    return pos.ToString();
+                    if (m.Groups[2].Value == "i")
+                        return axis.Index.ToString();
+                    double pos = axis.Value;
+                    return m.Groups[3].Success && int.TryParse(m.Groups[3].Value, out int decimals)
+                        ? pos.ToString($"F{decimals}")
+                        : pos.ToString();
                 });
             }
             catch

@@ -32,7 +32,7 @@ hamburger menu (MatrixPlotter.Menu.cs)
     5  progress and Cancel button (ProgressSession)
     6  plan.CreateOperation(run) is applied to the operand on a background thread
     7  plan.PrepareResult, plan.OnResultReady, and a history entry
-    8  put the result: replace the data | a window that follows the source (Sync)
+    8  put the result: replace the data | a window that follows the source (Live update)
                        | a linked window | a new window
 ```
 
@@ -54,7 +54,7 @@ public record XxxOperation(double Level, IProgress<int>? Progress = null,
 ```
 
 **1. The dialog** (`Views/XxxDialog.cs`). Derive from `ProcessingDialogBase`. The parameter record holds
-only what the operation needs; it knows nothing about frames, Sync or Replace. Which of the three
+only what the operation needs; it knows nothing about frames, Live update or Replace. Which of the three
 checkboxes appear is decided by the base constructor arguments; the dialog returns their values
 together with the parameters.
 
@@ -64,18 +64,18 @@ internal sealed class XxxDialog : ProcessingDialogBase
     internal sealed record XxxParameters(double Level);
 
     internal static Task<DialogAnswer<XxxParameters>?> ShowAsync(
-        Window owner, bool isMultiFrame, bool isLinkWindow, IMatrixData? src)
-        => new XxxDialog(isMultiFrame, isLinkWindow, src).ShowDialog<DialogAnswer<XxxParameters>?>(owner);
+        Window owner, bool isMultiFrame, bool isReplaceBlocked, IMatrixData? src)
+        => new XxxDialog(isMultiFrame, isReplaceBlocked, src).ShowDialog<DialogAnswer<XxxParameters>?>(owner);
 
-    private XxxDialog(bool isMultiFrame, bool isLinkWindow, IMatrixData? src)
-        : base("Xxx", width: 260, isLinkWindow: isLinkWindow, src: src,
+    private XxxDialog(bool isMultiFrame, bool isReplaceBlocked, IMatrixData? src)
+        : base("Xxx", width: 260, isReplaceBlocked: isReplaceBlocked, src: src,
                thisFrameOnlyDefault: isMultiFrame ? false : (bool?)null, // null: no "This frame only"
-               showSyncSource: true)                                     // showReplaceData: false hides Replace
+               showLiveUpdate: true)                                     // showReplaceData: false hides Replace
     {
         var levelNud = ControlFactory.MakeNumericUpDown(1m, 0m, 1000m, 1m, width: 80);
         var content = new StackPanel { Spacing = 4 };
         content.Children.Add(ControlFactory.MakeNudRow("Level:", levelNud, labelWidth: 60));
-        var frameOptions = BuildFrameOptions();          // places "This frame only" / "Sync source data"
+        var frameOptions = BuildFrameOptions();          // places "This frame only" / "Live update"
         if (frameOptions != null) content.Children.Add(frameOptions);
 
         FinalizeContent(content, onOk: () =>
@@ -122,16 +122,16 @@ The optional members of `CommandPlan` (defaults in parentheses):
 
 | Member | What it does |
 |---|---|
-| `WholeData` (`false`) | The operation always gets the whole data: no "This frame only", Composite cube or Sync. For operations that are about the stack itself (Reverse Stack, Extract Dimension, Grayscale). |
+| `WholeData` (`false`) | The operation always gets the whole data: no "This frame only", Composite cube or Live update. For operations that are about the stack itself (Reverse Stack, Extract Dimension, Grayscale). |
 | `Progress` (`Indeterminate`) | `None`, `Indeterminate` (a bar, no Cancel), `WholeStackOnly` (progress and Cancel only when more than one frame is processed), `Always`. Needs `ProgressLabel`. |
 | `KeepsCompositeMode` (`true`) | Whether a result made from a Composite channel cube stays in Composite mode. |
 | `CopiesDisplayState` (`false`) | Whether a result window starts with the source's range and LUT settings. |
 | `ResultIsLinked` (`false`) | The new window is refreshed together with the source (an extract), not recomputed. |
 | `OutOfMemoryMessage` | Wording for an `OutOfMemoryException`. |
 | `Prepare` | Work before the operation, such as a scan of the whole stack; its result reaches `CreateOperation` as `run.State`. May throw `OperationCanceledException` to end the run silently. |
-| `PrepareResult` | Finishes the result before it is shown; also runs for every refresh of a Sync window. The default copies the source's properties (not with `WholeData`). |
-| `OnResultReady` | For what only the first result needs (not run again by a Sync refresh). |
-| `Edit`, `EditLabel` | Lets the user change the parameters of a Sync window afterwards: `Edit` shows the dialog again from this plan's parameters and returns the new plan. The Sync window then offers `EditLabel` in its menu (Data > View) and is recomputed with the new plan. The result must keep its shape. See `CalculatorCommand`. |
+| `PrepareResult` | Finishes the result before it is shown; also runs for every refresh of a live window. The default copies the source's properties (not with `WholeData`). |
+| `OnResultReady` | For what only the first result needs (not run again by a live refresh). |
+| `Edit`, `EditLabel` | Lets the user change the parameters of a live window afterwards: `Edit` shows the dialog again from this plan's parameters and returns the new plan. The live window then offers `EditLabel` in its menu (Data > View) and is recomputed with the new plan. The result must keep its shape. See `CalculatorCommand`. |
 
 Real commands to copy from: `SpatialFilterCommand` (the plain case), `FftCommand` (`PrepareResult`),
 `NormalizeCommand` (`Prepare`), `TransposeCommand` (`OnResultReady`), `ReverseStackCommand`
@@ -208,7 +208,7 @@ What a command can do through `host` (`ICommandHost.cs`):
 | Close the menu panel | `HideMenu()` |
 | Progress with an optional Cancel button | `BeginProgress(label, cancellable)`; dispose the returned `ProgressSession` to end it |
 | A message | `ShowMessageAsync(title, message)` |
-| Show a result | `ReplaceData`, `ShowResult`, `ShowLinkedResult`, `ShowSyncedResult` |
+| Show a result | `ReplaceData`, `ShowResult`, `ShowLinkedResult`, `ShowLiveResult` |
 | Composite mode | `IsCompositeMode`, `TryExtractCompositeCube`, `DescribeCompositeCube` |
 | Other | `IsReplaceBlocked`, `IsThisFrameOnlyAChoice`, `DisplayedRange`, `OverlaysJson` |
 

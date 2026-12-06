@@ -9,13 +9,14 @@ using System.Threading.Tasks;
 namespace MxPlot.UI.Avalonia.Commands
 {
     /// <summary>
-    /// Forward or inverse 2D FFT. The result is always complex data whose XY scale is the transform's own
-    /// (frequency domain for Forward, spatial domain for Inverse), with reciprocal axis units.
+    /// Forward or inverse 2D FFT. The result is complex data, or one component of it as double data when the
+    /// dialog's output is a value mode. Its XY scale is the transform's own (frequency domain for Forward,
+    /// spatial domain for Inverse), with reciprocal axis units.
     /// </summary>
     /// <remarks>
     /// Transforming the whole stack shows progress and can be cancelled between frames; a single frame is
-    /// quick and is not interrupted. Complex data is not blended, so a result from a Composite channel cube
-    /// is a plain stack along the Channel axis and does not re-enter Composite mode.
+    /// quick and is not interrupted. A result from a Composite channel cube stays in Composite mode, whatever
+    /// the output: Complex data is blended in the value mode the window shows it in.
     /// </remarks>
     internal class FftCommand : ProcessingCommand
     {
@@ -31,20 +32,20 @@ namespace MxPlot.UI.Avalonia.Commands
             FailureTitle = "FFT Failed",
             Progress = ProgressMode.WholeStackOnly,
             ProgressLabel = "Computing FFT…",
-            KeepsCompositeMode = false,
-            CreateOperation = run => new Fft2DAllFramesOperation(p.Shift, p.Inverse, run.Progress, run.Token),
+            CreateOperation = run => new Fft2DAllFramesOperation(p.Shift, p.Inverse, run.Progress, run.Token, p.Output),
             PrepareResult = (result, ctx) => PrepareResult(result, ctx, p),
             HistoryLabel = $"{DirectionLabel(p)} 2D",
             HistoryDetail = ctx =>
             {
+                string output = p.Output is { } mode ? $", output={mode}" : "";
                 if (ctx.Cube != null)
                 {
                     string position = ctx.CubePosition ?? "";
                     return position.Length > 0
-                        ? $"[{position}], all channels, shift={p.Shift}"
-                        : $"all channels, shift={p.Shift}";
+                        ? $"[{position}], all channels, shift={p.Shift}{output}"
+                        : $"all channels, shift={p.Shift}{output}";
                 }
-                return ctx.SingleFrame ? $"frame {ctx.FrameIndex}, shift={p.Shift}" : $"shift={p.Shift}";
+                return ctx.SingleFrame ? $"frame {ctx.FrameIndex}, shift={p.Shift}{output}" : $"shift={p.Shift}{output}";
             },
             ResultTitle = source => $"{DirectionLabel(p)} of {source}",
         };

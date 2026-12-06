@@ -1,4 +1,5 @@
 ﻿using MxPlot.Core;
+using MxPlot.Core.Processing;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -53,8 +54,10 @@ namespace MxPlot.Extensions.Fft
 
     /// <summary>
     /// Runs a 2D FFT (or inverse FFT) on every frame of an <see cref="IMatrixData"/>, used as a
-    /// non-generic operation. The result is a <c>MatrixData&lt;Complex&gt;</c> with the same frame
-    /// count. For a single frame, see <see cref="Fft2DOperation"/> and <see cref="InverseFft2DOperation"/>.
+    /// non-generic operation. The result has the same frame count as the source: a
+    /// <c>MatrixData&lt;Complex&gt;</c> when <c>Output</c> is <see langword="null"/>, otherwise a
+    /// <c>MatrixData&lt;double&gt;</c> holding that component of every value. For a single frame, see
+    /// <see cref="Fft2DOperation"/> and <see cref="InverseFft2DOperation"/>.
     /// </summary>
     /// <param name="Option">Where the DC component is placed, see <see cref="ShiftOption"/>.</param>
     /// <param name="Inverse"><c>true</c> for the inverse transform, <c>false</c> for the forward transform.</param>
@@ -65,18 +68,32 @@ namespace MxPlot.Extensions.Fft
     /// Checked between frames: a frame that has started is transformed to the end, and the operation then
     /// throws <see cref="OperationCanceledException"/>.
     /// </param>
+    /// <param name="Output">
+    /// <see langword="null"/> keeps the transform as <c>MatrixData&lt;Complex&gt;</c>. A mode extracts that component
+    /// (for example <see cref="ComplexValueMode.Real"/> after an inverse transform of a real image) and returns
+    /// <c>MatrixData&lt;double&gt;</c>; the phase is lost, so that result cannot be transformed back.
+    /// </param>
+    /// <example>
+    /// Test the result type rather than casting it blindly:
+    /// <code>
+    /// var result = src.Apply(new Fft2DAllFramesOperation(ShiftOption.Centered, Inverse: true, Output: ComplexValueMode.Real));
+    /// if (result is MatrixData&lt;double&gt; real) { /* ... */ }
+    /// </code>
+    /// </example>
     public record Fft2DAllFramesOperation(
         ShiftOption Option,
         bool Inverse = false,
         IProgress<int>? Progress = null,
-        CancellationToken CancellationToken = default) : IMatrixDataOperation
+        CancellationToken CancellationToken = default,
+        ComplexValueMode? Output = null) : IMatrixDataOperation
     {
         /// <inheritdoc/>
         public IMatrixData Execute<T>(MatrixData<T> data) where T : unmanaged
         {
-            return Inverse
+            var transformed = Inverse
                 ? data.InverseFft2DAllFrames(Option, progress: Progress, cancellationToken: CancellationToken)
                 : data.Fft2DAllFrames(Option, progress: Progress, cancellationToken: CancellationToken);
+            return Output is { } mode ? transformed.ToDoubleAllFrames(mode) : transformed;
         }
     }
 

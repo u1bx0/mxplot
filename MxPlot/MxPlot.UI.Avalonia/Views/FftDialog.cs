@@ -19,29 +19,36 @@ namespace MxPlot.UI.Avalonia.Views
     /// </summary>
     internal sealed class FftDialog : ProcessingDialogBase
     {
-        internal sealed record FftParameters(bool Inverse, ShiftOption Shift);
+        /// <param name="Inverse">Whether the transform is the inverse one.</param>
+        /// <param name="Shift">Where the DC component of the frequency-domain array is placed.</param>
+        /// <param name="Output">The component to keep as double data, or <see langword="null"/> for complex data.</param>
+        internal sealed record FftParameters(bool Inverse, ShiftOption Shift, ComplexValueMode? Output = null);
+
+        // The output choice survives from one dialog to the next, so that a chain of Live results is set up
+        // the same way each time. Index 0 is complex data; the others are the ComplexValueMode values in order.
+        private static int _lastOutputIndex;
 
         // ── Factory ───────────────────────────────────────────────────────────
 
         /// <param name="owner">The window the dialog is shown over.</param>
         /// <param name="isMultiFrame">Whether the source data has more than one frame.</param>
-        /// <param name="isLinkWindow">
-        /// Whether the owning window is itself being kept live by a sync — if so, "Replace data"
-        /// is disabled (see <see cref="ProcessingDialogBase"/>).
+        /// <param name="isReplaceBlocked">
+        /// Whether "Replace data" is disabled: the window is updated from a source window, so its content
+        /// would be overwritten again, or its host does not allow the data to be replaced.
         /// </param>
         /// <param name="src">Source data, used only to decide whether to show the materialization warning.</param>
         internal static Task<DialogAnswer<FftParameters>?> ShowAsync(
-            Window owner, bool isMultiFrame, bool isLinkWindow = false, IMatrixData? src = null)
+            Window owner, bool isMultiFrame, bool isReplaceBlocked = false, IMatrixData? src = null)
         {
-            var dlg = new FftDialog(isMultiFrame, isLinkWindow, src);
+            var dlg = new FftDialog(isMultiFrame, isReplaceBlocked, src);
             return dlg.ShowDialog<DialogAnswer<FftParameters>?>(owner);
         }
 
         // ── Construction ──────────────────────────────────────────────────────
 
-        private FftDialog(bool isMultiFrame, bool isLinkWindow, IMatrixData? src)
-            : base("FFT 2D", width: 300, isLinkWindow: isLinkWindow, canResize: false, src: src,
-                   thisFrameOnlyDefault: isMultiFrame ? true : (bool?)null, showSyncSource: true)
+        private FftDialog(bool isMultiFrame, bool isReplaceBlocked, IMatrixData? src)
+            : base("FFT 2D", width: 300, isReplaceBlocked: isReplaceBlocked, canResize: false, src: src,
+                   thisFrameOnlyDefault: isMultiFrame ? true : (bool?)null, showLiveUpdate: true)
         {
             // ── Direction ─────────────────────────────────────────────────────
             const string dirGroup = "FftDirection";
@@ -69,10 +76,45 @@ namespace MxPlot.UI.Avalonia.Views
             centerDcCheck.IsChecked = true;
             centerDcCheck.Margin = new Thickness(0, 4, 0, -7);
 
+            // ── Output ────────────────────────────────────────────────────────
+            var outputCombo = new ComboBox
+            {
+                MinWidth = 150,
+                Width = double.NaN,
+                Height = 24,
+                FontSize = 11,
+                MinHeight = 0,
+                Padding = new Thickness(8, 0, 4, 0),
+                ItemsSource = new[]
+                {
+                    "Complex",
+                    "Magnitude (|z|)",
+                    "Real (Re(z))",
+                    "Imaginary (Im(z))",
+                    "Phase (arg(z))",
+                    "Power (|z|²)",
+                },
+                SelectedIndex = _lastOutputIndex,
+            };
+            ToolTip.SetTip(outputCombo,
+                "Complex keeps the phase, so the result can be transformed back or masked. "
+                + "A component is plain double data: for example Real after an Inverse of a real image, "
+                + "which also lets a Composite image stay in Composite mode with its own colors.");
+            var outputRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 4, 0, 0) };
+            outputRow.Children.Add(new TextBlock
+            {
+                Text = "Output:",
+                FontSize = 11,
+                Width = 62,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            outputRow.Children.Add(outputCombo);
+
             // ── Layout ────────────────────────────────────────────────────────
             var panel = new StackPanel { Spacing = 4 };
             panel.Children.Add(dirRow);
             panel.Children.Add(centerDcCheck);
+            panel.Children.Add(outputRow);
             var frameOptions = BuildFrameOptions();
             if (frameOptions != null)
                 panel.Children.Add(frameOptions);
@@ -81,7 +123,10 @@ namespace MxPlot.UI.Avalonia.Views
             FinalizeContent(panel, onOk: () =>
             {
                 ShiftOption shift = centerDcCheck.IsChecked == true ? ShiftOption.Centered : ShiftOption.None;
-                Close(Answer(new FftParameters(Inverse: inverseRadio.IsChecked == true, Shift: shift)));
+                int output = Math.Max(0, outputCombo.SelectedIndex);
+                _lastOutputIndex = output;
+                ComplexValueMode? mode = output == 0 ? null : (ComplexValueMode)(output - 1);
+                Close(Answer(new FftParameters(Inverse: inverseRadio.IsChecked == true, Shift: shift, Output: mode)));
             }, okLabel: "Apply");
         }
 

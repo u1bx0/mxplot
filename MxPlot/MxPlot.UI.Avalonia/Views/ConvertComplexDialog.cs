@@ -30,13 +30,12 @@ namespace MxPlot.UI.Avalonia.Views
         // comes back when they return to Magnitude or Power.
         private bool _log10Preference;
 
-        /// <param name="isLinkWindow">
-        /// Whether the owning window is itself being kept live by a Log Transform / Spatial
-        /// Filter sync — if so, "Replace current data" is disabled, since that window's content
-        /// is auto-recomputed from its source and would just be overwritten again on the next update.
+        /// <param name="isReplaceBlocked">
+        /// Whether "Replace data" is disabled: the window is updated from a source window, so its content
+        /// would be overwritten again, or its host does not allow the data to be replaced.
         /// </param>
-        internal ConvertComplexDialog(IMatrixData? srcData = null, bool isLinkWindow = false)
-            : base("Convert Complex Value", width: 360, isLinkWindow: isLinkWindow, src: srcData)
+        internal ConvertComplexDialog(IMatrixData? srcData = null, bool isReplaceBlocked = false)
+            : base("Convert Complex Value", width: 360, isReplaceBlocked: isReplaceBlocked, src: srcData)
         {
             _srcData = srcData;
 

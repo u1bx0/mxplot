@@ -27,13 +27,13 @@ namespace MxPlot.UI.Avalonia.Views
 
         internal sealed record ExtractDimensionParameters(ExtractMode Mode, string AxisName);
 
-        internal static Task<DialogAnswer<ExtractDimensionParameters>?> ShowAsync(Window owner, IReadOnlyList<Axis> axes, bool isLinkWindow = false)
+        internal static Task<DialogAnswer<ExtractDimensionParameters>?> ShowAsync(Window owner, IReadOnlyList<Axis> axes, bool isReplaceBlocked = false)
         {
-            var dlg = new ExtractDimensionDialog(axes, isLinkWindow);
+            var dlg = new ExtractDimensionDialog(axes, isReplaceBlocked);
             return dlg.ShowDialog<DialogAnswer<ExtractDimensionParameters>?>(owner);
         }
 
-        private ExtractDimensionDialog(IReadOnlyList<Axis> axes, bool isLinkWindow) : base("Extract...", width: 300, isLinkWindow: isLinkWindow)
+        private ExtractDimensionDialog(IReadOnlyList<Axis> axes, bool isReplaceBlocked) : base("Extract...", width: 300, isReplaceBlocked: isReplaceBlocked)
         {
             const double LW = 90;
 

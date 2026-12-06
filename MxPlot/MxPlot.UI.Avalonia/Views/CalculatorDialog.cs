@@ -20,7 +20,7 @@ namespace MxPlot.UI.Avalonia.Views
     /// <remarks>
     /// Below the formula the dialog names only what depends on the window: how its data is read and which
     /// variables it has. Operators and functions are in the guide the "?" button opens at the right. The
-    /// Up and Down keys offer the formulas applied before (<see cref="FormulaHistory.Calculator"/>).
+    /// Ctrl+Up and Ctrl+Down keys offer the formulas applied before (<see cref="FormulaHistory.Calculator"/>).
     /// </remarks>
     internal sealed class CalculatorDialog : ProcessingDialogBase
     {
@@ -38,29 +38,48 @@ namespace MxPlot.UI.Avalonia.Views
         private const double MinGuideHeight = 240;
 
         /// <param name="isMultiFrame">Whether "This frame only" is a real choice for the data.</param>
-        /// <param name="isLinkWindow">Whether the owning window is itself kept live by a sync, so "Replace data" is disabled.</param>
+        /// <param name="isReplaceBlocked">
+        /// Whether "Replace data" is disabled: the window is updated from a source window, so its content
+        /// would be overwritten again, or its host does not allow the data to be replaced.
+        /// </param>
         /// <param name="src">Source data, used only to decide whether to show the materialization warning.</param>
         /// <param name="axes">The axes of the data the formula is written for; each gives the formula two variables.</param>
         /// <param name="formula">The formula the dialog starts on.</param>
-        /// <param name="editOnly">
-        /// Whether only the formula is asked for, without the "This frame only", "Sync source data" and
-        /// "Replace data" choices: the formula of an existing result is being changed.
+        /// <param name="sourceIsComplex">
+        /// Whether the data is complex, so that <c>m1</c> is a complex value and the dialog says what type the result has.
         /// </param>
         internal static Task<DialogAnswer<CalculatorParameters>?> ShowAsync(
-            Window owner, bool isMultiFrame, bool isLinkWindow, IMatrixData? src, IReadOnlyList<Axis> axes,
-            string formula = DefaultFormula, bool editOnly = false)
-            => new CalculatorDialog(isMultiFrame, isLinkWindow, src, axes, formula, editOnly)
+            Window owner, bool isMultiFrame, bool isReplaceBlocked, IMatrixData? src, IReadOnlyList<Axis> axes,
+            string formula = DefaultFormula, bool sourceIsComplex = false)
+            => new CalculatorDialog(isMultiFrame, isReplaceBlocked, src, axes, formula, sourceIsComplex, onUpdate: null)
                 .ShowDialog<DialogAnswer<CalculatorParameters>?>(owner);
 
-        private CalculatorDialog(bool isMultiFrame, bool isLinkWindow, IMatrixData? src, IReadOnlyList<Axis> axes,
-            string formula, bool editOnly)
-            : base(editOnly ? "Edit Formula" : "Calculator", width: BaseWidth, isLinkWindow: isLinkWindow, canResize: true,
-                   src: editOnly ? null : src,
-                   thisFrameOnlyDefault: !editOnly && isMultiFrame ? false : (bool?)null,
-                   showReplaceData: !editOnly, showSyncSource: !editOnly)
+        /// <summary>
+        /// Changes the formula of an existing result in a modal dialog that asks for the formula only. Each
+        /// click on Update passes the formula to <paramref name="onUpdate"/> and leaves the dialog open, so
+        /// that the result can be watched while the formula is adjusted; the task completes on Close.
+        /// </summary>
+        /// <param name="axes">The axes of the data the formula is written for; each gives the formula two variables.</param>
+        /// <param name="formula">The formula the dialog starts on.</param>
+        /// <param name="sourceIsComplex">Whether the data is complex, so that <c>m1</c> is a complex value.</param>
+        /// <param name="onUpdate">Called with the formula, already checked, each time Update is clicked.</param>
+        internal static Task EditAsync(
+            Window owner, IReadOnlyList<Axis> axes, string formula, bool sourceIsComplex, Action<CalculatorParameters> onUpdate)
+            => new CalculatorDialog(false, false, null, axes, formula, sourceIsComplex, onUpdate)
+                .ShowDialog<DialogAnswer<CalculatorParameters>?>(owner);
+
+        private CalculatorDialog(bool isMultiFrame, bool isReplaceBlocked, IMatrixData? src, IReadOnlyList<Axis> axes,
+            string formula, bool sourceIsComplex, Action<CalculatorParameters>? onUpdate)
+            : base(onUpdate != null ? "Edit Formula" : "Calculator", width: BaseWidth, isReplaceBlocked: isReplaceBlocked, canResize: true,
+                   src: onUpdate != null ? null : src,
+                   thisFrameOnlyDefault: onUpdate == null && isMultiFrame ? false : (bool?)null,
+                   showReplaceData: onUpdate == null, showLiveUpdate: onUpdate == null)
         {
             var variables = FormulaEvaluator.VariableNames(axes);
-            var input = new FormulaInput(formula, text => CompiledFormula.Check(text, variables, References, [axes.Select(a => a.Name).ToArray()]),
+            IReadOnlyList<IReadOnlyList<string>> referenceAxes = [axes.Select(a => a.Name).ToArray()];
+            IReadOnlyList<bool> complexReferences = [sourceIsComplex];
+            var input = new FormulaInput(formula,
+                text => CompiledFormula.Check(text, variables, References, referenceAxes, complexReferences),
                 history: FormulaHistory.Calculator);
 
             var guide = new FormulaGuide();
@@ -100,11 +119,26 @@ namespace MxPlot.UI.Avalonia.Views
                     $"{variables[first + 2 * i]} {variables[first + 1 + 2 * i]} : {a.Name} index, value"));
             }
             hint += "\nm1 (m1[ix, iy] or m1(x, y)) : this data";
+            if (sourceIsComplex)
+                hint += "\nm1 is complex: real(m1)  imag(m1)  abs(m1)  arg(m1)    i : imaginary unit";
+
+            // The type of the result follows from the formula; it is said only when it is not simply real.
+            var resultType = new TextBlock { FontSize = 10.5, FontWeight = FontWeight.SemiBold, Opacity = 0.85 };
+            void ShowResultType()
+            {
+                var error = CompiledFormula.TypeOf(input.Text, variables, References, out var type, referenceAxes, complexReferences);
+                bool complex = type == FormulaType.Complex;
+                resultType.IsVisible = error == null && (sourceIsComplex || complex);
+                resultType.Text = complex ? "Result type: Complex" : "Result type: Real";
+            }
+            input.Changed += ShowResultType;
+            ShowResultType();
 
             var content = new StackPanel { Spacing = 3 };
             content.Children.Add(header);
             content.Children.Add(input.View);
             content.Children.Add(input.ErrorText);
+            content.Children.Add(resultType);
             content.Children.Add(new TextBlock
             {
                 FontSize = 10.5,
@@ -116,11 +150,18 @@ namespace MxPlot.UI.Avalonia.Views
             var frameOptions = BuildFrameOptions();
             if (frameOptions != null) content.Children.Add(frameOptions);
 
-            FinalizeContent(content, onOk: () =>
+            void Commit()
             {
-                // Enter in the box is not wired to OK, so the history list never competes with it.
-                if (input.Validate()) Close(Answer(new CalculatorParameters(input.Text.Trim())));
-            }, okLabel: editOnly ? "OK" : "Apply");
+                if (!input.Validate()) return;
+                var parameters = new CalculatorParameters(input.Text.Trim());
+                if (onUpdate != null) onUpdate(parameters);
+                else Close(Answer(parameters));
+            }
+
+            // Enter in the box commits as the button does; with the history list open it takes the selected formula.
+            input.Submitted += Commit;
+            FinalizeContent(content, onOk: Commit,
+                okLabel: onUpdate != null ? "Update" : "Apply", cancelLabel: onUpdate != null ? "Close" : "Cancel");
 
             // The guide sits to the right of everything the base class laid out.
             main = Content as Control;

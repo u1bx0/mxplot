@@ -168,10 +168,10 @@ namespace MxPlot.App.Views
 
             // ── Edit what a window that follows its source computes (e.g. a Calculator formula) ──
             if (!multi && clicked.IsWindowVisible
-                && clicked.Window is MatrixPlotter { LinkedViewPropertiesLabel: { } editLabel } follower)
+                && clicked.Window is MatrixPlotter { LiveUpdateSettingsLabel: { } editLabel } follower)
             {
                 var editItem = new MenuItem { Header = editLabel };
-                editItem.Click += async (_, _) => await follower.EditLinkedViewPropertiesAsync();
+                editItem.Click += async (_, _) => await follower.EditLiveUpdateSettingsAsync();
                 menu.Items.Add(editItem);
             }
 

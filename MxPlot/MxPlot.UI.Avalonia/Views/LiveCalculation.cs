@@ -4,6 +4,7 @@ using MxPlot.UI.Avalonia.Formula;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Threading.Tasks;
 
 namespace MxPlot.UI.Avalonia.Views
@@ -214,7 +215,12 @@ namespace MxPlot.UI.Avalonia.Views
 
         private async Task RunAsync()
         {
-            if (Result.MatrixData is not MatrixData<double> target)
+            // The result holds the type the formula gives; the window is not given other data while the link lasts.
+            var resultData = Result.MatrixData;
+            bool fits = _formula.ResultType == FormulaType.Real
+                ? resultData is MatrixData<double>
+                : resultData is MatrixData<Complex>;
+            if (!fits || resultData == null)
             {
                 End();
                 return;
@@ -232,11 +238,17 @@ namespace MxPlot.UI.Avalonia.Views
             _dirty = false;
             try
             {
-                await Task.Run(() => FormulaEvaluator.FillReferences(target, _formula, references));
+                await Task.Run(() =>
+                {
+                    if (resultData is MatrixData<Complex> complexTarget)
+                        FormulaEvaluator.FillReferences(complexTarget, _formula, references);
+                    else
+                        FormulaEvaluator.FillReferences((MatrixData<double>)resultData, _formula, references);
+                });
                 if (_ended) return;
 
                 // The values were written into the buffer behind the window's back: its range is stale.
-                target.Invalidate(0);
+                resultData.Invalidate(0);
                 Result.Refresh();
             }
             catch (Exception)

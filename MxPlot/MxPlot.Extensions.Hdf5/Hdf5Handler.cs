@@ -11,8 +11,11 @@ namespace MxPlot.Extensions.Hdf5
     ///
     /// HDF5 structure:
     /// /matrix_data/
-    ///     data (Dataset)      - raw data [Y, X] or [Frame, Y, X]
-    ///     Attributes:
+    ///     data (Dataset)      - raw data [Y, X] or [axis dimensions..., Y, X]
+    ///     metadata/ (Group, only when the data has metadata)
+    ///       keys (Dataset)    - metadata keys (strings)
+    ///       values (Dataset)  - the value of each key, in the same order (strings)
+    ///     Attributes (each prefixed with "matrix_data_"):
     ///       - XMin, XMax, YMin, YMax
     ///       - XCount, YCount, FrameCount
     ///       - XUnit, YUnit
@@ -22,8 +25,8 @@ namespace MxPlot.Extensions.Hdf5
     ///   import h5py
     ///   with h5py.File('data.h5', 'r') as f:
     ///       data = f['/matrix_data/data'][:]
-    ///       xmin = f['/matrix_data'].attrs['XMin']
-    ///       print(f"Data shape: {data.shape}, X range: [{xmin}, {f['/matrix_data'].attrs['XMax']}]")
+    ///       xmin = f['/matrix_data'].attrs['matrix_data_XMin']
+    ///       print(f"Data shape: {data.shape}, X range: [{xmin}, {f['/matrix_data'].attrs['matrix_data_XMax']}]")
     ///       # Print root attributes
     ///       for key, value in f.attrs.items():
     ///           if 'IMAGE' in key or 'DISPLAY' in key or 'DIMENSION' in key:
@@ -64,7 +67,8 @@ namespace MxPlot.Extensions.Hdf5
 
                 //Write MatrixData info to groupPath
                 WriteAttributes(group, groupPath, data, sortedAxes, flipY);
-                
+                WriteMetadata(group, data.Metadata);
+
                 // 3. Write to file
                 file.Write(filePath);
             }
@@ -314,6 +318,23 @@ namespace MxPlot.Extensions.Hdf5
             
             // Write Dimension info (passing sortedAxes)
             WriteDimensionAttributes(groupOrDataset, prefix, sortedAxes);
+        }
+
+        /// <summary>
+        /// Writes every metadata entry as a pair of string datasets in a "metadata" subgroup.
+        /// Datasets are used rather than attributes so that long values and keys containing
+        /// characters such as '/' need no special handling.
+        /// </summary>
+        private static void WriteMetadata(H5Group group, IDictionary<string, string> metadata)
+        {
+            if (metadata.Count == 0) return;
+
+            var entries = metadata.ToArray();
+            group["metadata"] = new H5Group
+            {
+                ["keys"] = entries.Select(e => e.Key).ToArray(),
+                ["values"] = entries.Select(e => e.Value ?? "").ToArray(),
+            };
         }
 
         /// <summary>

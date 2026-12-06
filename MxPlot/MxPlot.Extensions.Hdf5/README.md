@@ -6,119 +6,105 @@
 [![.NET](https://img.shields.io/badge/.NET-10.0%20%7C%208.0-blue)](https://dotnet.microsoft.com/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**MxPlot.Extensions.Hdf5** is a specialized extension package that enables seamless HDF5 (`.h5`) export for the `MatrixData<T>` ecosystem. Built on top of **PureHDF v2**, it offers a fully managed, dependency-free solution (no native `hdf5.dll` required) with a strong focus on scientific software interoperability.
-    
+**MxPlot.Extensions.Hdf5** exports `MatrixData<T>` to HDF5 (`.h5`, `.hdf5`) files. It is built on **PureHDF v2** and needs no native HDF5 library.
+
+This package writes files only; to open data again, use other formats like `.mxd` or TIFF.
 
 ## ✨ Key Features
 
-- **✅ Pure .NET Solution**: Built on PureHDF v2. No native dependencies or interop headaches.
-- **✅ HDF5 Image Spec 1.2 Compliant**: Files are automatically recognized as images by **HDFView**, **Fiji (ImageJ)**, and **HDF Compass**.
-- **✅ Multi-Dimensional Support**: Auto-handles and sorts Channel, Time, Z, and custom dimensions.
-- **✅ Tiling Support**: Preserves `FovAxis` tiling metadata with GlobalPoint arrays.
-- **✅ Coordinate System Control**: Options for Y-Axis flipping (MxPlot bottom-left ⇔ Image top-left).
-- **✅ Complete Metadata**: Preserves physical units (`µm`, `s`), scales, and data types.
+- **Pure .NET**: no native dependencies.
+- **Multi-dimensional data**: all axes are written as dimensions of one dataset.
+- **Scales and units**: X / Y and axis scales, units and tile positions (`FovAxis`) are stored as attributes.
+- **Metadata**: every `MatrixData.Metadata` entry is stored, including view settings saved by the viewer.
+- **Y orientation**: rows can be written top-first (default) or bottom-first.
 
 ---
 
 ## 🚀 Quick Start
 
-### Basic Export
-
-Exporting data is as simple as a single line of code.
-
-```CSharp
+```csharp
 using MxPlot.Core;
 using MxPlot.Extensions.Hdf5;
 
-// 1. Prepare Data
 var matrix = new MatrixData<double>(512, 512);
 matrix.SetXYScale(-10, 10, -10, 10);
+matrix.Metadata["Sample"] = "Test target";
 // ... fill data ...
 
-// 2. Export using the Format class (Recommended)
-// This creates an HDF5 1.2 compliant image.
-matrix.Save("output.h5", new Hdf5Format());
+matrix.SaveAs("output.h5", new Hdf5Format());
 
-// 3. Export with options
+// With options
 var options = new Hdf5Format
 {
-    GroupName = "experiment_01", // Root group name
-    FlipY = true                 // Standardize coordinate system
+    GroupPath = "experiment_01", // name of the group (default: "matrix_data")
+    FlipY = true                 // write the top row first
 };
-matrix.Save("output_custom.h5", options);
+matrix.SaveAs("output_custom.h5", options);
 ```
 
-
-## 🖼️ Interoperability & Image Spec
-
-This library automatically attaches attributes compliant with **HDF5 Image Specification 1.2**. This ensures that your data isn't just a "bag of numbers" but a semantic image.
-
-
-### Attribute Structure
-The exporter attaches the following standard metadata to the parent group:
-* **Image Spec**: `CLASS`, `IMAGE_VERSION`, `DISPLAY_ORIGIN`, `IMAGE_SUBCLASS`
-* **Physical Scale**: `element_size_um`, `UNIT_X`, `UNIT_Y`
-* **Data Range**: `IMAGE_MINMAXRANGE` (for contrast scaling)
-
-> **Note on Attributes**: Due to current API constraints in PureHDF v2, attributes are attached to the **Group** level rather than the Dataset level. Most HDF5 viewers support this convention seamlessly.
+Use a single name for `GroupPath`; nested paths are not supported.
 
 ---
 
-## 🧩 Advanced Features
+## 🗂️ File Layout
 
-### Automatic Dimension Reordering
+With the default group name:
 
-When exporting multi-dimensional data, `Hdf5Handler` automatically sorts dimensions to match standard C-style/HDF5 memory layout conventions:
+```
+/matrix_data                 group (attributes: scales, units, axes, image attributes)
+/matrix_data/data            dataset [axis dimensions..., Y, X]
+/matrix_data/metadata        group, present only when the data has metadata
+/matrix_data/metadata/keys   string dataset
+/matrix_data/metadata/values string dataset, in the same order as keys
+```
 
-**Priority Order (Outer → Inner):**
-`Channel (0)` > `Z (90)` > `Time (80)` > `Custom (50)` > `FOV (0)`
+### Attributes
 
-```CSharp
-// Example: Creating a [Channel, Time, Y, X] dataset
-var matrix = new MatrixData<double>(256, 256, 30); // 3 Ch * 10 Time
+All attributes are attached to the group.
 
-// Define dimensions in any order
+- **Matrix**: `matrix_data_XMin`, `matrix_data_XMax`, `matrix_data_YMin`, `matrix_data_YMax`, `matrix_data_XUnit`, `matrix_data_YUnit`, `matrix_data_ValueType`, `matrix_data_YFlipped`, and others with the same prefix
+- **Axes**: `matrix_data_Dim{i}_Name`, `_Count`, `_Min`, `_Max`, `_Unit`, `_IsIndexBased`, `_Type`, where `i` is the dimension of the dataset
+- **Image**: names from the HDF5 Image Specification 1.2 (`CLASS`, `IMAGE_VERSION`, `IMAGE_SUBCLASS`, `DISPLAY_ORIGIN`, `IMAGE_MINMAXRANGE`, …), plus `element_size_um`, `UNIT_X`, `UNIT_Y`
+
+The prefix follows the group name: with `GroupPath = "experiment_01"`, it is `experiment_01_`.
+
+---
+
+## 🧩 Axis Order
+
+The dataset dimensions are ordered by the kind of axis, which is judged from its name. From outermost to innermost:
+
+`FOV` → other axes → `Time` → `Z` → `Channel` → `Y` → `X`
+
+```csharp
+var matrix = new MatrixData<double>(256, 256, 30);
 matrix.DefineDimensions(
-    Axis.Time(10, 0, 10, "s"), 
-    Axis.Channel(3)
-);
+    Axis.Time(10, 0, 10, "s"),
+    Axis.Channel(3));
 
-// The exporter will automatically reorder this to:
-// [Channel, Time, Y, X] (Shape: 3, 10, 256, 256)
-Hdf5Handler.Save("multidim.h5", matrix);
+// Dataset shape: (10, 3, 256, 256) = [Time, Channel, Y, X]
+matrix.SaveAs("multidim.h5", new Hdf5Format());
 ```
 
-### Tiling Support (FovAxis)
+The name match is loose, so check the `matrix_data_Dim{i}_Name` attributes for the order of a file with custom axis names.
 
-Full support for `FovAxis` allows you to save tiled microscopy data or multi-view datasets. Global coordinates for each tile are preserved as array attributes.
+### Tiles (`FovAxis`)
 
-```CSharp
-// Setup a 3x3 Grid
-var fovAxis = new FovAxis(3, 3);
-// ... setup origins ...
-matrix.DefineDimensions(fovAxis);
+The tile layout and the global coordinates of each tile are stored as attributes of the `FovAxis` dimension.
 
-Hdf5Handler.Save("tiled_scan.h5", matrix);
-
+```csharp
+var tiled = new MatrixData<ushort>(256, 256, 9);
+tiled.DefineDimensions(new FovAxis(3, 3));
+tiled.SaveAs("tiled_scan.h5", new Hdf5Format());
 ```
 
 ---
 
-## ⚙️ Technical Details
+## ⚠️ Limitations
 
-### Why PureHDF v2?
-We chose **PureHDF v2** over legacy C# HDF5 wrappers for several reasons:
-
-| Feature | Legacy Wrappers (HDF.PInvoke) | MxPlot (PureHDF v2) |
-| :--- | :--- | :--- |
-| **Dependencies** | Requires `hdf5.dll` (Native) | **Zero (Pure C#)** |
-| **Platform** | Often Windows-centric | **Any Platform (Linux/Mac/Win)** |
-| **API Style** | Low-level C-style IDs | **Modern .NET Object API** |
-| **Maintainability** | Complex | **Simple & Robust** |
-
-### Limitations (v1.0)
-* **Export Only**: Import functionality is planned for v2.0 (awaiting PureHDF reading API updates).
-* **No Compression**: Currently saves raw binary for maximum speed. Compression is planned.
+- Export only.
+- No compression.
+- Axis details beyond those listed above, such as channel colors held by the axis itself, are not written.
 
 ---
 

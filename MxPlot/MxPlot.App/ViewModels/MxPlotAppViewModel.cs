@@ -665,24 +665,6 @@ namespace MxPlot.App.ViewModels
         }
 
         [RelayCommand]
-        private void SyncWindows()
-        {
-            var selected = ManagedWindows.Where(m => m.IsSelected).ToList();
-            if (selected.Count < 2) return;
-
-            // Link MatrixPlotters via existing LinkRefresh mechanism
-            var plotters = selected
-                .Select(m => m.Window)
-                .OfType<MatrixPlotter>()
-                .ToList();
-            if (plotters.Count < 2) return;
-
-            var primary = plotters[0];
-            for (int i = 1; i < plotters.Count; i++)
-                primary.LinkRefresh(plotters[i]);
-        }
-
-        [RelayCommand]
         private async Task CloseSelectedWindows()
         {
             /*

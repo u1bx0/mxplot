@@ -190,9 +190,6 @@ namespace MxPlot.UI.Avalonia.Rendering
                 throw new ArgumentOutOfRangeException(nameof(ctx.FrameIndex),
                     $"Frame index must be in [0, {source.FrameCount - 1}]. Got: {ctx.FrameIndex}");
 
-            if (double.IsInfinity(ctx.ValueMin) || double.IsInfinity(ctx.ValueMax))
-                throw new InvalidOperationException(
-                    $"Invalid value range: Min={ctx.ValueMin}, Max={ctx.ValueMax}");
         }
 
         #endregion
@@ -278,8 +275,20 @@ namespace MxPlot.UI.Avalonia.Rendering
             var scratch = EnsureScratch(width, height);
             _autoWantsParallel = width * height >= ParallelPixelThreshold;
 
+            // An infinite bound (typically the auto range of data that holds +/-Inf) cannot be mapped
+            // onto the LUT, so no pixel has a meaningful color: the frame is drawn in the missing color.
+            bool rangeIsUnusable = double.IsInfinity(viewMin) || double.IsInfinity(viewMax);
+
             fixed (int* pScratch = scratch)
             {
+                if (rangeIsUnusable)
+                {
+                    new Span<int>(pScratch, width * height).Fill(ctx.LookupTable.MissingColor);
+                    using var unusableFb = target.Lock();
+                    BitmapBlit.Rows(pScratch, width, height, unusableFb);
+                    return;
+                }
+
                 // FlipY is absorbed here, so the blit below is always a plain forward copy.
                 int* targetPtr = FlipY ? pScratch + (height - 1) * width : pScratch;
                 int strideInts = FlipY ? -width : width;
@@ -460,7 +469,7 @@ namespace MxPlot.UI.Avalonia.Rendering
                     for (int ix = 0; ix < width; ++ix)
                     {
                         double v = values[ix];
-                        pRow[ix] = double.IsNaN(v) ? missingColor
+                        pRow[ix] = !double.IsFinite(v) ? missingColor
                             : lut[Math.Clamp((int)(v * valueScale + valueOffset), 0, lutMaxIndex)];
                     }
                 });
@@ -476,7 +485,7 @@ namespace MxPlot.UI.Avalonia.Rendering
                     for (int ix = 0; ix < width; ++ix)
                     {
                         double v = values[rowOffset + ix];
-                        pRow[ix] = double.IsNaN(v) ? missingColor
+                        pRow[ix] = !double.IsFinite(v) ? missingColor
                             : lut[Math.Clamp((int)(v * valueScale + valueOffset), 0, lutMaxIndex)];
                     }
                 }
@@ -501,7 +510,7 @@ namespace MxPlot.UI.Avalonia.Rendering
                     for (int ix = 0; ix < width; ++ix)
                     {
                         double v = values[ix];
-                        pRow[ix] = double.IsNaN(v) ? missingColor
+                        pRow[ix] = !double.IsFinite(v) ? missingColor
                             : lut[Math.Clamp((int)(v * valueScale + valueOffset), 0, lutMaxIndex)];
                     }
                 });
@@ -517,7 +526,7 @@ namespace MxPlot.UI.Avalonia.Rendering
                     for (int ix = 0; ix < width; ++ix)
                     {
                         double v = values[rowOffset + ix];
-                        pRow[ix] = double.IsNaN(v) ? missingColor
+                        pRow[ix] = !double.IsFinite(v) ? missingColor
                             : lut[Math.Clamp((int)(v * valueScale + valueOffset), 0, lutMaxIndex)];
                     }
                 }
@@ -543,7 +552,7 @@ namespace MxPlot.UI.Avalonia.Rendering
                     for (int ix = 0; ix < width; ++ix)
                     {
                         double v = values[ix].ToScalar(mode);
-                        pRow[ix] = double.IsNaN(v) ? missingColor
+                        pRow[ix] = !double.IsFinite(v) ? missingColor
                             : lut[Math.Clamp((int)(v * valueScale + valueOffset), 0, lutMaxIndex)];
                     }
                 });
@@ -559,7 +568,7 @@ namespace MxPlot.UI.Avalonia.Rendering
                     for (int ix = 0; ix < width; ++ix)
                     {
                         double v = values[rowOffset + ix].ToScalar(mode);
-                        pRow[ix] = double.IsNaN(v) ? missingColor
+                        pRow[ix] = !double.IsFinite(v) ? missingColor
                             : lut[Math.Clamp((int)(v * valueScale + valueOffset), 0, lutMaxIndex)];
                     }
                 }
@@ -581,7 +590,7 @@ namespace MxPlot.UI.Avalonia.Rendering
                     for (int ix = 0; ix < width; ++ix)
                     {
                         double v = source.GetValueAt(ix, iy, frameIndex);
-                        pRow[ix] = double.IsNaN(v) ? missingColor
+                        pRow[ix] = !double.IsFinite(v) ? missingColor
                             : lut[Math.Clamp((int)(v * valueScale + valueOffset), 0, lutMaxIndex)];
                     }
                 });
@@ -595,7 +604,7 @@ namespace MxPlot.UI.Avalonia.Rendering
                     for (int ix = 0; ix < width; ++ix)
                     {
                         double v = source.GetValueAt(ix, iy, frameIndex);
-                        pRow[ix] = double.IsNaN(v) ? missingColor
+                        pRow[ix] = !double.IsFinite(v) ? missingColor
                             : lut[Math.Clamp((int)(v * valueScale + valueOffset), 0, lutMaxIndex)];
                     }
                 }

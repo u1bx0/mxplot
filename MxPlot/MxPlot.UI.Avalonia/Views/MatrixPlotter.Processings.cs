@@ -296,7 +296,7 @@ namespace MxPlot.UI.Avalonia.Views
                 _cropUndoScaleSnapshot = _scaleSnapshot;
                 var newTitle = $"Crop of {Title}";
                 // Replace-data crop discards the old instance, so live followers must be closed
-                // first - see CloseSyncFollowers.
+                // first - see CloseFollowers.
                 SetMatrixData(result, closeDerivedWindows: true);
                 Title = newTitle;
                 SetDirty(DirtyFlags.Data, true);
@@ -597,8 +597,8 @@ namespace MxPlot.UI.Avalonia.Views
                 // instance each time; slicing on the UI thread would avoid it too, but a Virtual
                 // source pulls every depth frame through the MMF and would stall the window.
                 var windowData = child.MatrixData;
-                _ = new LinkedView(child, this,
-                    (_, ct) => Task.Run<LinkedViewUpdate?>(() =>
+                _ = new FollowerLink(child, this,
+                    (_, ct) => Task.Run<FollowerUpdate?>(() =>
                     {
                         var updated = BuildXZ(windowData);
                         // GetArray invalidated each frame as the slice started writing it. Doing it
@@ -606,9 +606,9 @@ namespace MxPlot.UI.Avalonia.Views
                         // range measured from a half-written frame.
                         if (windowData != null)
                             for (int i = 0; i < windowData.FrameCount; i++) windowData.Invalidate(i);
-                        return new LinkedViewUpdate(updated, useComposite ? channelAxisName : null);
+                        return new FollowerUpdate(updated, useComposite ? channelAxisName : null);
                     }, ct),
-                    LinkedViewCommit.RefreshInPlace,
+                    FollowerCommit.RefreshInPlace,
                     trackActiveIndex: false,
                     closeOnSourceDataReplaced: true);
 
@@ -690,8 +690,8 @@ namespace MxPlot.UI.Avalonia.Views
                 // instance each time; slicing on the UI thread would avoid it too, but a Virtual
                 // source pulls every depth frame through the MMF and would stall the window.
                 var windowData = child.MatrixData;
-                _ = new LinkedView(child, this,
-                    (_, ct) => Task.Run<LinkedViewUpdate?>(() =>
+                _ = new FollowerLink(child, this,
+                    (_, ct) => Task.Run<FollowerUpdate?>(() =>
                     {
                         var updated = BuildYZ(windowData);
                         // GetArray invalidated each frame as the slice started writing it. Doing it
@@ -699,9 +699,9 @@ namespace MxPlot.UI.Avalonia.Views
                         // range measured from a half-written frame.
                         if (windowData != null)
                             for (int i = 0; i < windowData.FrameCount; i++) windowData.Invalidate(i);
-                        return new LinkedViewUpdate(updated, useComposite ? channelAxisName : null);
+                        return new FollowerUpdate(updated, useComposite ? channelAxisName : null);
                     }, ct),
-                    LinkedViewCommit.RefreshInPlace,
+                    FollowerCommit.RefreshInPlace,
                     trackActiveIndex: false,
                     closeOnSourceDataReplaced: true);
 

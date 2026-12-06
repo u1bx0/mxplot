@@ -1,0 +1,13 @@
+<Project>
+	<!-- A single-file publish bundles the managed DLLs into the exe. The file-format extensions stay as files next
+	     to it: FormatRegistry finds them by scanning for MxPlot.Extensions.*.dll in the application folder. -->
+	<Target Name="MxPlotKeepFormatExtensionsOutsideTheBundle" AfterTargets="ComputeResolvedFilesToPublishList"
+	        Condition="'$(PublishSingleFile)' == 'true'">
+		<ItemGroup>
+			<ResolvedFileToPublish Update="@(ResolvedFileToPublish)"
+			                       Condition="$([System.String]::new('%(Filename)').StartsWith('MxPlot.Extensions.')) And '%(Extension)' == '.dll'">
+				<ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+			</ResolvedFileToPublish>
+		</ItemGroup>
+	</Target>
+</Project>

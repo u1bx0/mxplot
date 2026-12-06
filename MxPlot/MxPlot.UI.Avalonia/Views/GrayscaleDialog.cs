@@ -15,14 +15,14 @@ namespace MxPlot.UI.Avalonia.Views
     /// </summary>
     internal sealed class GrayscaleDialog : ProcessingDialogBase
     {
-        internal static Task<RunChoices?> ShowAsync(Window owner, bool isLinkWindow = false, IMatrixData? src = null)
+        internal static Task<RunChoices?> ShowAsync(Window owner, bool isReplaceBlocked = false, IMatrixData? src = null)
         {
-            var dlg = new GrayscaleDialog(isLinkWindow, src);
+            var dlg = new GrayscaleDialog(isReplaceBlocked, src);
             return dlg.ShowDialog<RunChoices?>(owner);
         }
 
-        private GrayscaleDialog(bool isLinkWindow, IMatrixData? src)
-            : base("Convert to Grayscale", width: 320, isLinkWindow: isLinkWindow, src: src)
+        private GrayscaleDialog(bool isReplaceBlocked, IMatrixData? src)
+            : base("Convert to Grayscale", width: 320, isReplaceBlocked: isReplaceBlocked, src: src)
         {
             var mainContent = new StackPanel { Spacing = 4 };
             mainContent.Children.Add(new TextBlock

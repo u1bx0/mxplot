@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="MxPlot.App.Plugins/MxPlot.App.Plugins.csproj" />
   <Project Path="MxPlot.App/MxPlot.App.csproj" />
   <Project Path="MxPlot.Core/MxPlot.Core.csproj" />
   <Project Path="MxPlot.Extensions.Fft/MxPlot.Extensions.Fft.csproj" />

@@ -13,7 +13,7 @@ namespace MxPlot.UI.Avalonia.Views
     /// Non-modal property editor for <see cref="TextObject"/>.
     /// All changes are applied live to the target object; close the window to dismiss.
     /// </summary>
-    internal sealed class TextEditDialog : Window
+    public sealed class TextEditDialog : Window
     {
         private static readonly string[] _fontFamilies =
         [
@@ -24,6 +24,9 @@ namespace MxPlot.UI.Avalonia.Views
         private readonly TextObject _target;
         private readonly Action _redraw;
 
+        /// <summary>Creates the editor of <paramref name="target"/>.</summary>
+        /// <param name="target">The text to edit.</param>
+        /// <param name="redraw">Called after each change, to draw the overlay again.</param>
         public TextEditDialog(TextObject target, Action redraw)
         {
             _target = target;
@@ -185,7 +188,8 @@ namespace MxPlot.UI.Avalonia.Views
                 "{p}     = position of axis 0\n" +
                 "{N:i}   = index of axis N\n" +
                 "{N:p}   = position of axis N\n" +
-                "{N:pFn} = position of axis N (n decimal places)");
+                "{N:pFn} = position of axis N (n decimal places)\n" +
+                "An axis can be given by its name: {Time:p}, {Z:i}, {Z:pF2}");
             var textLabelRow = new StackPanel
             {
                 Orientation = Orientation.Horizontal,

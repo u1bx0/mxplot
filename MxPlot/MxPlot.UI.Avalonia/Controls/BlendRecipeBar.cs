@@ -105,6 +105,8 @@ namespace MxPlot.UI.Avalonia.Controls
         // ── Controls ──────────────────────────────────────────────────────────
         private readonly CheckBox _visibleToggle;
         private readonly TextBlock _nameLabel;
+        private bool _canRename = true;
+        private readonly ColumnDefinition _histogramColumn;
         private readonly Button _swatch;
         private readonly ValueRangeBar _rangeBar;
         private readonly HistogramPlotControl _histogram;
@@ -156,6 +158,46 @@ namespace MxPlot.UI.Avalonia.Controls
         /// <summary>Fired when the user clicks the ↑ button: host should rescan this channel's Max.</summary>
         public event EventHandler? SearchMaxRequested;
 
+        /// <summary>
+        /// Whether clicking the channel name raises <see cref="RenameRequested"/>. <see langword="true"/> by
+        /// default; a host that does not rename channels turns it off.
+        /// </summary>
+        public bool CanRename
+        {
+            get => _canRename;
+            set
+            {
+                _canRename = value;
+                ToolTip.SetTip(_nameLabel, value ? "Click to rename" : ChannelName);
+                _nameLabel.Cursor = value ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
+            }
+        }
+
+        /// <summary>
+        /// Whether the histogram of the channel is shown. <see langword="true"/> by default; a host that does
+        /// not feed it hides it.
+        /// </summary>
+        public bool IsHistogramVisible
+        {
+            get => _histogram.IsVisible;
+            set
+            {
+                _histogram.IsVisible = value;
+                // The space of a hidden histogram goes to the other columns.
+                _histogramColumn.Width = value ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
+            }
+        }
+
+        /// <summary>
+        /// Whether the histogram of the channel uses a logarithmic count axis. <see langword="false"/> by
+        /// default; the user switches it with a right click on the histogram.
+        /// </summary>
+        public bool IsHistogramLogScale
+        {
+            get => _histogram.LogViewEnabled;
+            set => _histogram.LogViewEnabled = value;
+        }
+
         // ── Constructor ───────────────────────────────────────────────────────
 
         public BlendRecipeBar(string channelName, BlendRecipe recipe)
@@ -192,6 +234,7 @@ namespace MxPlot.UI.Avalonia.Controls
             _nameLabel.Cursor = new Cursor(StandardCursorType.Hand);
             _nameLabel.PointerPressed += (_, e) =>
             {
+                if (!_canRename) return;
                 e.Handled = true;
                 RenameRequested?.Invoke(this, EventArgs.Empty);
             };
@@ -395,7 +438,8 @@ namespace MxPlot.UI.Avalonia.Controls
                 MinWidth = ValueRangeBar.MinUsefulWidth,
                 MaxWidth = ValueRangeBar.PreferredWidth,
             });
-            grid.ColumnDefinitions.Add(new ColumnDefinition(2, GridUnitType.Star)); // 4 histogram ★ (shrinks to 0)
+            _histogramColumn = new ColumnDefinition(2, GridUnitType.Star);
+            grid.ColumnDefinitions.Add(_histogramColumn); // 4 histogram ★ (shrinks to 0)
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));      // 5 Gain/Gamma mode button
             grid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star)); // 6 gainSlider ★ (shrinks to 0)
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));      // 7 gainBox
@@ -512,10 +556,15 @@ namespace MxPlot.UI.Avalonia.Controls
         /// visible one, so a composite can never end up showing nothing. Purely a UI affordance:
         /// the toggle is disabled and explains why, rather than snapping back after the click.
         /// </summary>
-        public void SetVisibilityLocked(bool locked)
+        /// <param name="locked">Whether the check box is disabled.</param>
+        /// <param name="reason">
+        /// The tooltip of the disabled check box; by default that it is the last visible channel.
+        /// </param>
+        public void SetVisibilityLocked(bool locked, string? reason = null)
         {
             _visibleToggle.IsEnabled = !locked;
-            ToolTip.SetTip(_visibleToggle, locked ? VisibilityTipLocked : VisibilityTipNormal);
+            ToolTip.SetTip(_visibleToggle, locked ? reason ?? VisibilityTipLocked : VisibilityTipNormal);
+            ToolTip.SetShowOnDisabled(_visibleToggle, true);
         }
 
         /// <summary>Shows or hides the All entry in this channel's mode menu.</summary>

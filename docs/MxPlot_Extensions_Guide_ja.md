@@ -1,20 +1,32 @@
 ﻿# MxPlot 拡張開発ガイド
 
-**バージョン対応日：** 2026-09-23
+**バージョン対応日：** 2026-12-01
 **対象読者：** MxPlot を外部 DLL で拡張したい開発者
 
 ---
 
 ## 1. はじめに
 
-MxPlot は 3 種類の外部拡張ポイントを持っています。
+MxPlot は 4 種類の外部拡張ポイントを持っています。
 外部 DLL を配置するだけで、アプリケーションを再コンパイルすることなく機能を追加できます。
 
 | 拡張ポイント | 何を追加できるか | 必要な参照 |
 |---|---|---|
 | **IMatrixDataReader / IMatrixDataWriter** | 対応ファイルフォーマット | `MxPlot.Core` のみ |
-| **IMatrixPlotterPlugin** | MatrixPlotter ウィンドウの Plugins タブにコマンド追加 | `MxPlot.UI.Avalonia` |
+| **IMatrixPlotterPlugin** | MatrixPlotter が持つデータへの独自の処理（Plugins タブ） | `MxPlot.UI.Avalonia` |
+| **IMatrixPlotterFeature**（0.8.0 以降） | MatrixPlotter を起点にした、UI を含む機能強化（メニュー項目） | `MxPlot.UI.Avalonia` |
 | **IMxPlotAppPlugin** | MxPlot.App（ダッシュボード）の Tools メニューにコマンド追加 | `MxPlot.App` |
+
+### プラグインと Feature の使い分け
+
+| やりたいこと | 使うもの |
+|---|---|
+| ウィンドウが持つ `MatrixData<T>` に何かをする（データを受け取って処理し、結果を返す・表示する） | `IMatrixPlotterPlugin`。簡易な窓口です（4 節） |
+| `MatrixPlotter` 自体が必要なことをする（表示の設定、変化への追従、関連づけたウィンドウ、UI の追加） | `IMatrixPlotterFeature`（5 節） |
+
+**プラグインは、ウィンドウの中に手を伸ばさないでください。** `IMatrixPlotterContext.Owner` は、ダイアログの owner に
+するためのものです。`MatrixPlotter` に cast すればほとんど何でもできますが、プラグインの契約の外であり、どの版で
+動かなくなってもおかしくありません。そうしたことは、Feature として実装してください。
 
 ---
 
@@ -28,7 +40,8 @@ MxPlot は 3 種類の外部拡張ポイントを持っています。
 | `MatrixPlotterPluginRegistry.LoadFromDirectory()` | ✅ 動作 | 起動時に自動実行 |
 | `MxPlotAppPluginRegistry.LoadFromDirectory()` | ✅ 動作 | 起動時に自動実行 |
 | `FormatRegistry` の起動時自動スキャン | ✅ 動作 | `MxPlot.Extensions.*.dll` を自動検出 |
-| Plugin Registry の起動時自動スキャン | ✅ 動作 | MxPlot.App が、すべての Add-on ルートの `plugins/` を自動スキャン（8 節） |
+| Plugin Registry の起動時自動スキャン | ✅ 動作 | MxPlot.App が、すべての Add-on ルートの `plugins/` を自動スキャン（9 節） |
+| Feature の起動時自動スキャン | ✅ 動作（0.8.0 以降） | 同じフォルダから読み、`MatrixPlotterFeatureRegistry` に登録 |
 
 ---
 
@@ -379,8 +392,13 @@ MxPlot.Extensions.Zarr.dll    ← exe と同じディレクトリに置くだけ
 
 ### 4.1 概要
 
-MatrixPlotter ウィンドウの **Plugins タブ**にコマンドを追加します。
-「現在表示中のデータを処理する」用途に最適です。
+**MatrixPlotter が持つデータに、独自の処理をする**ための窓口です。ウィンドウの **Plugins タブ**にコマンドを追加し、
+`IMatrixPlotterContext` を通して、データ、表示範囲、結果の新しいウィンドウ、フレームの描画を扱います。独自の
+ダイアログやウィンドウも表示できます。
+
+ウィンドウ自体の機能を強化する場合（表示の設定に追従する別のビューアなど）は、
+[Feature](#5-matrixplotter-featureimatrixplotterfeature) を使います。データと context だけで書けるなら、
+プラグインにしてください。
 
 ### 4.2 プロジェクト設定
 
@@ -448,10 +466,10 @@ public string? GroupName => "Deconvolution";
 public string CommandName => "Richardson-Lucy";
 ```
 
-#### source に追従する Window を開く（Synced）
+#### source に追従する Window を開く（Live）
 
 `ctx.WindowService.ShowMatrixPlotter` が開くのは、固定の結果を表示する Window です。source の Window に追従して
-更新され続ける Window を開くには、`ctx.ShowSyncedMatrixPlotter` を呼びます。source のアクティブな frame が
+更新され続ける Window を開くには、`ctx.ShowLiveMatrixPlotter` を呼びます。source のアクティブな frame が
 変わるか、データが Refresh されるたびに、渡した transform で再計算され、source を閉じると一緒に閉じます。
 
 ```csharp
@@ -459,7 +477,7 @@ public void Run(IMatrixPlotterContext ctx)
 {
     var initial = new MatrixData<double>(ctx.Data.XCount, ctx.Data.YCount);
 
-    IDisposable handle = ctx.ShowSyncedMatrixPlotter(initial, "Doubled", (input, ct) =>
+    IDisposable handle = ctx.ShowLiveMatrixPlotter(initial, "Doubled", (input, ct) =>
     {
         // input.Frame  : アクティブな frame（source が Composite の間は channel cube 全体）
         // input.Source : source の全データ。ほかの frame も参照したい transform 用
@@ -474,7 +492,7 @@ public void Run(IMatrixPlotterContext ctx)
 ```
 
 - transform はバックグラウンドスレッドで動きます。実行中に source がまた変わると、その呼び出しは `ct` で
-  キャンセルされるので、長い計算では `ct` を見てください。`ShowSyncedMatrixPlotter` 自体は UI スレッドで呼びます。
+  キャンセルされるので、長い計算では `ct` を見てください。`ShowLiveMatrixPlotter` 自体は UI スレッドで呼びます。
 - `input` は読み取り専用として扱ってください。
 - `null` を返すと、その変更では Window をそのままにします。
 - 結果の型や shape は、`initial` と違っていてかまいません。
@@ -512,21 +530,107 @@ plugins/
 ```
 
 MxPlot.App は起動時にプラグインを自動的に読み込みます。MxPlot.App をそのまま使う場合、アプリ開発者は
-何もする必要はなく、プラグイン DLL を Add-on ルートの `plugins/` フォルダに置くだけで動作します（8 節）。
+何もする必要はなく、プラグイン DLL を Add-on ルートの `plugins/` フォルダに置くだけで動作します（9 節）。
 方法 A の直接登録は、MxPlot.App を使わず自前のホストアプリを作る場合など、この自動スキャンに乗らない
 ケースで使います。
 
 ---
 
-## 5. MxPlot.App プラグイン（IMxPlotAppPlugin）
+## 5. MatrixPlotter Feature（IMatrixPlotterFeature）
 
 ### 5.1 概要
+
+**MatrixPlotter を起点にした、UI を含む機能強化**のための窓口です（別の種類のビューアなど）。Feature はメニュー項目
+（今は Data タブの View グループ）を追加し、`MatrixPlotter` そのものを受け取ります。ウィンドウの public な API を
+使って、データと表示の設定を読み、変化に追従し、関連づけたウィンドウを開けます。0.8.0 以降で使えます。
+
+### 5.2 プロジェクト設定
+
+プラグインと同じです（4.2 節）。`MxPlot.UI.Avalonia` のパッケージを参照するクラスライブラリを作ります。
+
+### 5.3 実装例
+
+```csharp
+using Avalonia.Controls;
+using MxPlot.UI.Avalonia;
+using MxPlot.UI.Avalonia.Features;
+using MxPlot.UI.Avalonia.Views;
+
+namespace MyCompany.MxPlotFeature.Statistics
+{
+    public sealed class StatisticsFeature : IMatrixPlotterFeature
+    {
+        public string Label => "Open Statistics View";
+        public FeatureMenuLocation Location => FeatureMenuLocation.DataView;
+        public string? Description => "Shows statistics in a window linked to this one.";
+
+        // null なら使える。それ以外は項目が無効になり、理由が表示される。
+        public string? WhyUnavailable(MatrixPlotter plotter)
+            => plotter.MatrixData is null ? "There is no data." : null;
+
+        public void Open(MatrixPlotter plotter)
+        {
+            var window = new StatisticsWindow(plotter);   // 自作の Avalonia の Window
+            plotter.Closed += OnSourceClosed;
+            window.Closed += (_, _) => plotter.Closed -= OnSourceClosed;
+
+            // MxPlot.App などのダッシュボードが、親の下に一覧できるようにする。
+            PlotWindowNotifier.NotifyCreated(window);
+            PlotWindowNotifier.SetParentLink(window, plotter);
+            window.Show();
+
+            void OnSourceClosed(object? sender, EventArgs e) => window.Close();
+        }
+    }
+}
+```
+
+Feature のインスタンスは 1 つで、すべてのウィンドウに使われます。ウィンドウごとの状態は、ウィンドウに関連づけて
+持ってください（`ConditionalWeakTable<MatrixPlotter, T>` など）。`WhyUnavailable` はメニューを作るたびに呼ばれるので、
+すぐに返してください。
+
+### 5.4 親ウィンドウへの追従
+
+| `MatrixPlotter` の event | 使いみち |
+|---|---|
+| `MatrixDataChanged`、`Closed` | 別のデータになった、またはウィンドウが閉じた |
+| `Refreshed` | 描き直す。`MatrixData` も確認する（別のウィンドウに追従するウィンドウは、`MatrixDataChanged` なしでデータを差し替える） |
+| `ViewUpdated`、`ViewModel.PropertyChanged` | 表示の設定が変わった。event の時点ではそろっていないことがあるので、後で読む（`Dispatcher.UIThread.Post`） |
+
+親ウィンドウのデータは dispose せず、自分のウィンドウを閉じるときに購読を外してください。
+
+### 5.5 登録方法
+
+```csharp
+// 直接登録（MatrixPlotter を組み込むアプリ）
+MatrixPlotterFeatureRegistry.Add(new StatisticsFeature());
+
+// アセンブリ内のすべての Feature
+MatrixPlotterFeatureRegistry.LoadFromAssembly(assembly);
+```
+
+MxPlot.App は起動時に、すべての Add-on ルートの `plugins/` から Feature を登録します（9 節）。
+
+### 5.6 バージョンと依存関係
+
+プラグインと Feature に共通です。
+
+- アプリ側の MxPlot のライブラリは、参照したものと同じか、新しいバージョンである必要があります。
+- Feature は、プラグインよりずっと広い API に依存できます。MxPlot を更新したら、再ビルドして確認してください。
+- クラスライブラリは、既定では NuGet の依存 DLL を出力にコピーしません。`CopyLocalLockFileAssemblies` を `true` にし、
+  アプリが持たない DLL は、自分の DLL と一緒に置いてください。
+
+---
+
+## 6. MxPlot.App プラグイン（IMxPlotAppPlugin）
+
+### 6.1 概要
 
 MxPlot ダッシュボード（メインウィンドウ）の **☰ → Tools メニュー**にコマンドを追加します。
 「現在開いているすべてのデータセット」にアクセスできるため、
 複数ウィンドウにまたがる処理や、ファイルの一括エクスポートなどに向いています。
 
-### 5.2 プロジェクト設定
+### 6.2 プロジェクト設定
 
 `MxPlot.App` はリファレンスアプリケーションであってライブラリではないため、NuGetパッケージとしては
 公開されていません。`IMxPlotAppPlugin`/`IMxPlotAppContext` は、代わりに`MxPlot.App.Plugins`という、
@@ -547,7 +651,7 @@ MxPlot ダッシュボード（メインウィンドウ）の **☰ → Tools �
 </Project>
 ```
 
-### 5.3 実装例
+### 6.3 実装例
 
 ```csharp
 using Avalonia.Platform.Storage;
@@ -625,7 +729,7 @@ public async void Run(IMxPlotAppContext ctx)
 }
 ```
 
-### 5.4 登録方法
+### 6.4 登録方法
 
 `IMatrixPlotterPlugin` と同じパターンです。
 
@@ -639,18 +743,18 @@ MxPlotAppPluginRegistry.LoadFromDirectory(
 ```
 
 MxPlot.App は起動時にプラグインを自動的に読み込みます。MxPlot.App をそのまま使う場合、
-プラグイン DLL を Add-on ルートの `plugins/` フォルダに置くだけで動作し、他に何もする必要はありません（8 節）。
+プラグイン DLL を Add-on ルートの `plugins/` フォルダに置くだけで動作し、他に何もする必要はありません（9 節）。
 直接登録（`AddPlugin`）は、MxPlot.App を使わず `MatrixPlotter`/`MxPlot.UI.Avalonia` を組み込んだ
 自前のホストアプリを作る場合や、プラグインを別 DLL ではなくホストに直接コンパイルして組み込む場合に使います。
 
 ---
 
-## 6. 1 DLL に複数の拡張を混在させる
+## 7. 1 DLL に複数の拡張を混在させる
 
 1 つの DLL に複数の拡張タイプを含めることができます。
 各 Registry はそれぞれ自分のインターフェイスを持つ型だけを選んで登録するため、
 混在しても問題ありません。MxPlot.App は `plugins/` フォルダのすべての DLL を、これらすべて
-（ファイルフォーマット、MatrixPlotter プラグインとエクスポート用プラグイン、MxPlot.App プラグイン）の
+（ファイルフォーマット、MatrixPlotter のプラグイン、エクスポート用プラグイン、Feature、MxPlot.App プラグイン）の
 対象として読み込むので、混在した DLL は、名前を問わず、そこに置くだけで動作します。
 
 ```csharp
@@ -665,11 +769,14 @@ public class MyAnalysisPlugin : IMatrixPlotterPlugin { ... }
 
 // ③ MxPlot.App プラグイン
 public class MyBatchPlugin : IMxPlotAppPlugin { ... }
+
+// ④ MatrixPlotter Feature
+public class MyViewerFeature : IMatrixPlotterFeature { ... }
 ```
 
 ---
 
-## 7. 現状の制限と将来の拡張ポイント
+## 8. 現状の制限と将来の拡張ポイント
 
 ### 現状できないこと
 
@@ -685,9 +792,10 @@ public class MyBatchPlugin : IMxPlotAppPlugin { ... }
 
 ### 設計原則
 
-MxPlot の拡張 API は「**許可リスト型コンテキスト**」の原則に従います。
-`MatrixPlotter` や `MxView` のオブジェクトをプラグインに直接渡すことはしません。
-将来の拡張も必ず薄い抽象インターフェイス（`IMatrixPlotterViewContext` 等）として追加します。
+MxPlot のプラグイン API は「**許可リスト型コンテキスト**」の原則に従います。
+プラグインに渡すのは context で、`MatrixPlotter` や `MxView` のオブジェクトではありません。
+プラグイン向けの拡張は、薄い抽象インターフェイス（`IMatrixPlotterViewContext` 等）として追加します。
+ウィンドウそのものが必要な機能強化は、Feature（5 節）です。
 
 理由：
 - プラグインが UI を壊せないようにする
@@ -696,7 +804,7 @@ MxPlot の拡張 API は「**許可リスト型コンテキスト**」の原則�
 
 ---
 
-## 8. 配置まとめ
+## 9. 配置まとめ
 
 ### Add-on ルート
 
@@ -706,7 +814,7 @@ MxPlot.App は、すべての *Add-on ルート* から、近いものの順に 
 | 種別 | ルート内の場所 | 命名 |
 |---|---|---|
 | ファイルフォーマット拡張 | ルート直下、または `plugins/` フォルダ | ルートでは `MxPlot.Extensions.{Name}.dll`、`plugins/` では任意の名前 |
-| プラグイン（MatrixPlotter / MxPlot.App） | `plugins/` フォルダ | 任意（`*.dll`） |
+| プラグイン（MatrixPlotter / MxPlot.App）と Feature | `plugins/` フォルダ | 任意（`*.dll`） |
 | カスタム LUT | `LUTs/` フォルダ | `*.mlut`（ファイル形式は[カスタム LUT](./MxPlotUIAvalonia_Overview_ja.md#カスタム-lut)） |
 
 | ルート | 場所 |
@@ -754,9 +862,10 @@ MxPlot.App は、すべての *Add-on ルート* から、近いものの順に 
 |---|---|---|
 | ファイルフォーマット DLL | ルートでは `MxPlot.Extensions.{Name}.dll`、`plugins/` では任意の名前 | ✅ Add-on ルート直下（`FormatRegistry` が自動スキャン）、または `plugins/` フォルダ |
 | MatrixPlotter プラグイン DLL | 任意（`*.dll`） | ✅ Add-on ルートの `plugins/` を MxPlot.App が起動時に自動スキャン |
+| MatrixPlotter Feature DLL | 任意（`*.dll`） | ✅ 同上 |
 | MxPlot.App プラグイン DLL | 任意（`*.dll`） | ✅ 同上 |
 
 `LoadFromDirectory()` と `LoadFromAssembly()` は汎用 API で、`plugins/` に固定されているわけではありません。
 MxPlot.App が、起動時に各 Add-on ルートの `plugins/` に対して呼んでいるだけなので、MxPlot.App をそのまま
-使う場合はこのフォルダに置くだけで自動検出されます（詳しくは 4.4 / 5.4 節）。独自にスキャンするホストは、
+使う場合はこのフォルダに置くだけで自動検出されます（詳しくは 4.4 / 6.4 節）。独自にスキャンするホストは、
 `AddOnFolders`（`MxPlot.UI.Avalonia.AddOns`）で同じルートを取得できます。

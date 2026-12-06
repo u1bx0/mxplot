@@ -28,7 +28,13 @@ namespace MxPlot.UI.Avalonia.Plugins
         /// </summary>
         double DisplayMaxValue { get; set; }
 
-        /// <summary>The host window; use as dialog owner.</summary>
+        /// <summary>The host window, for use as the owner of dialogs.</summary>
+        /// <remarks>
+        /// Use it only for that. Do not cast it to <see cref="Views.MatrixPlotter"/> or reach into the window through
+        /// it: this would work, but it is outside the plugin contract and may break with any version. Something
+        /// that needs the window itself is to be written as a feature
+        /// (<see cref="Features.IMatrixPlotterFeature"/>).
+        /// </remarks>
         TopLevel? Owner { get; }
 
         /// <summary>
@@ -48,7 +54,7 @@ namespace MxPlot.UI.Avalonia.Plugins
         /// <param name="initial">What the window shows until the first recompute.</param>
         /// <param name="title">The window title.</param>
         /// <param name="transform">
-        /// Computes the new content from a <see cref="PlotSyncInput"/>. It runs on a background thread, and
+        /// Computes the new content from a <see cref="PlotLiveInput"/>. It runs on a background thread, and
         /// a call still running when this window changes again is cancelled through its token, so it
         /// should observe the token. Return <c>null</c> to leave the window as it is for this change.
         /// The result may have a different type or shape from <paramref name="initial"/>. A type-preserving
@@ -57,10 +63,10 @@ namespace MxPlot.UI.Avalonia.Plugins
         /// </param>
         /// <returns>A handle whose disposal closes the window and ends the following.</returns>
         /// <remarks>Call on the UI thread.</remarks>
-        IDisposable ShowSyncedMatrixPlotter(
+        IDisposable ShowLiveMatrixPlotter(
             IMatrixData initial,
             string title,
-            Func<PlotSyncInput, CancellationToken, IMatrixData?> transform);
+            Func<PlotLiveInput, CancellationToken, IMatrixData?> transform);
 
         // ── Frame rendering ───────────────────────────────────────────────────
 

@@ -3,6 +3,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using CommunityToolkit.Mvvm.ComponentModel;
+using MxPlot.UI.Avalonia.Views;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -181,6 +182,60 @@ namespace MxPlot.App.ViewModels
                 };
             window.PropertyChanged += onWindowStateChanged;
             window.Closed += (_, _) => window.PropertyChanged -= onWindowStateChanged;
+
+            if (window is IThumbnailSource source) TrackThumbnailSource(window, source);
+        }
+
+        // Comfortably above the largest "Thumbnail size" step of the Icon view, with headroom for 2x displays.
+        private const int SourceThumbnailSize = 320;
+        private bool _sourceThumbnailRunning;
+        private bool _sourceThumbnailAgain;
+
+        /// <summary>
+        /// Keeps <see cref="Thumbnail"/> up to date from a window that draws its own image. The first image is asked
+        /// for once the window has been shown; a window that cannot draw yet returns <c>null</c> and raises the event
+        /// when it can.
+        /// </summary>
+        private void TrackThumbnailSource(Window window, IThumbnailSource source)
+        {
+            EventHandler onInvalidated = (_, _) => RequestSourceThumbnail(source);
+            source.ThumbnailInvalidated += onInvalidated;
+            window.Closed += (_, _) => source.ThumbnailInvalidated -= onInvalidated;
+            // After Show() and the redraws that follow the creation of the window.
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => RequestSourceThumbnail(source),
+                Avalonia.Threading.DispatcherPriority.Background);
+        }
+
+        // One request runs at a time; a request that arrives meanwhile is answered by one more run afterwards.
+        private async void RequestSourceThumbnail(IThumbnailSource source)
+        {
+            if (_sourceThumbnailRunning)
+            {
+                _sourceThumbnailAgain = true;
+                return;
+            }
+            _sourceThumbnailRunning = true;
+            try
+            {
+                do
+                {
+                    _sourceThumbnailAgain = false;
+                    Bitmap? image = null;
+                    try
+                    {
+                        image = await source.CaptureThumbnailAsync(SourceThumbnailSize);
+                    }
+                    catch (Exception)
+                    {
+                        // A failed preview leaves the previous one (or the fallback icon) in place.
+                    }
+                    if (image != null) Thumbnail = image;
+                } while (_sourceThumbnailAgain);
+            }
+            finally
+            {
+                _sourceThumbnailRunning = false;
+            }
         }
 
         /// <summary>Recomputes <see cref="MetaData"/>. Override in subclasses for type-specific text.</summary>

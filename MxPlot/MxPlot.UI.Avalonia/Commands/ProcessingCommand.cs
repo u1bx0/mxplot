@@ -71,9 +71,9 @@ namespace MxPlot.UI.Avalonia.Commands
     /// <see langword="false"/>.
     /// </summary>
     /// <param name="ThisFrameOnly">Process only the active frame (in Composite mode: every channel at the current position).</param>
-    /// <param name="SyncSource">Keep the result in a new window that follows the source. Takes effect only when one frame is processed.</param>
+    /// <param name="LiveUpdate">Keep the result in a new window that follows the source. Takes effect only when one frame is processed.</param>
     /// <param name="ReplaceData">Show the result in the source window instead of a new one.</param>
-    internal sealed record RunChoices(bool ThisFrameOnly = false, bool SyncSource = false, bool ReplaceData = false)
+    internal sealed record RunChoices(bool ThisFrameOnly = false, bool LiveUpdate = false, bool ReplaceData = false)
     {
         /// <summary>The choices of a command that has no dialog.</summary>
         public static RunChoices None { get; } = new();
@@ -113,7 +113,7 @@ namespace MxPlot.UI.Avalonia.Commands
 
         /// <summary>
         /// Whether the operation always gets the whole data: there is no "This frame only", Composite cube
-        /// or Sync handling.
+        /// or Live update handling.
         /// </summary>
         public bool WholeData { get; init; }
 
@@ -159,12 +159,13 @@ namespace MxPlot.UI.Avalonia.Commands
         public Action<ICommandHost, IMatrixData, ResultContext>? OnResultReady { get; init; }
 
         /// <summary>
-        /// Shows the command's dialog again, starting from this plan's parameters and owned by the given
-        /// window, and returns the plan for the new parameters; <see langword="null"/> when the user cancels.
-        /// When set, a window that follows its source offers <see cref="EditLabel"/> in its menu and is
-        /// recomputed with the returned plan. The new plan must give data of the same shape.
+        /// Shows the command's dialog again as a modal dialog, starting from this plan's parameters and owned
+        /// by the given window. Each time the user applies new parameters, the dialog hands the plan for them
+        /// to the callback, which recomputes the window with it; the dialog stays open for further changes,
+        /// and the task completes when it is closed. When set, a window that follows its source offers
+        /// <see cref="EditLabel"/> in its menu. Every plan applied must give data of the same shape.
         /// </summary>
-        public Func<Window, Task<CommandPlan?>>? Edit { get; init; }
+        public Func<Window, Action<CommandPlan>, Task>? Edit { get; init; }
 
         /// <summary>The text of the menu item that runs <see cref="Edit"/>.</summary>
         public string EditLabel { get; init; } = "Edit Parameters…";
@@ -257,16 +258,16 @@ namespace MxPlot.UI.Avalonia.Commands
             AppendHistory(plan, result, ctx, sourceTitle, modeName);
 
             string title = plan.ResultTitle(host.Title);
-            if (modeName != null && !(choices.SyncSource && singleFrame))
+            if (modeName != null && !(choices.LiveUpdate && singleFrame))
                 title = $"{title} ({modeName})";
             string? compositeAxis = plan.KeepsCompositeMode ? cube?.ChannelAxisName : null;
             if (choices.ReplaceData)
                 host.ReplaceData(result, compositeAxis);
-            else if (choices.SyncSource && singleFrame)
+            else if (choices.LiveUpdate && singleFrame)
             {
                 // The follower recomputes with whatever plan is current, so that an edit takes effect.
                 var current = new EditablePlan(plan);
-                host.ShowSyncedResult(result, title, compositeAxis, plan.CopiesDisplayState,
+                host.ShowLiveResult(result, title, compositeAxis, plan.CopiesDisplayState,
                     (input, ct) => Recompute(current.Plan, input, ct, sourceTitle), plan.Edit != null ? current : null);
             }
             else if (plan.ResultIsLinked)
@@ -276,7 +277,7 @@ namespace MxPlot.UI.Avalonia.Commands
         }
 
         /// <summary>The plan a following window recomputes with, replaced when the user edits it.</summary>
-        private sealed class EditablePlan(CommandPlan plan) : ILinkedViewProperties
+        private sealed class EditablePlan(CommandPlan plan) : IFollowerProperties
         {
             private volatile CommandPlan _plan = plan;
 
@@ -284,14 +285,15 @@ namespace MxPlot.UI.Avalonia.Commands
 
             public string MenuLabel => _plan.EditLabel;
 
-            public async Task<bool> EditAsync(Window owner)
+            public Task EditAsync(Window owner, Action applied)
             {
                 var edit = _plan.Edit;
-                if (edit == null) return false;
-                var next = await edit(owner);
-                if (next == null) return false;
-                _plan = next;
-                return true;
+                if (edit == null) return Task.CompletedTask;
+                return edit(owner, next =>
+                {
+                    _plan = next;
+                    applied();
+                });
             }
         }
 
@@ -343,7 +345,7 @@ namespace MxPlot.UI.Avalonia.Commands
         /// its own history entry: the window's history then always says what the window shows, also after
         /// the plan was edited, and it stays with the data when the window is saved or duplicated.
         /// </summary>
-        private static SyncOutput Recompute(CommandPlan plan, SyncInput input, CancellationToken ct, string sourceTitle)
+        private static LiveOutput Recompute(CommandPlan plan, LiveInput input, CancellationToken ct, string sourceTitle)
         {
             // The operand is a single frame or a channel cube: process all of it.
             // The operand is one frame of the source, or its channel cube.
@@ -359,7 +361,7 @@ namespace MxPlot.UI.Avalonia.Commands
             var elementType = input.Source.ElementType;
             AppendHistory(plan, updated, ctx, sourceTitle,
                 ReadsScalarsOf(plan, input.Source) ? elementType.ValueModes[elementType.ClampMode(input.ValueMode)].Name : null);
-            return new SyncOutput(updated, plan.KeepsCompositeMode ? input.CompositeAxisName : null);
+            return new LiveOutput(updated, plan.KeepsCompositeMode ? input.CompositeAxisName : null);
         }
     }
 }

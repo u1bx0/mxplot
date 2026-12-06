@@ -12,7 +12,7 @@ namespace MxPlot.UI.Avalonia.Helpers
     /// the rest are drawn here. See this project's THIRD-PARTY-NOTICES.txt for the full
     /// per-icon breakdown and the license text; keep both in sync when icons change.</para>
     /// </summary>
-    internal static class MenuIcons
+    public static class MenuIcons
     {
         // ── File operations ───────────────────────────────────────────────────
 
@@ -20,12 +20,14 @@ namespace MxPlot.UI.Avalonia.Helpers
         internal static readonly StreamGeometry Folder = StreamGeometry.Parse(
             "M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z");
 
+        /// <summary>The Save icon.</summary>
         // MDI "content-save" (verbatim)
-        internal static readonly StreamGeometry Save = StreamGeometry.Parse(
+        public static readonly StreamGeometry Save = StreamGeometry.Parse(
             "M15,9H5V5H15M12,19A3,3 0 0,1 9,16A3,3 0 0,1 12,13A3,3 0 0,1 15,16A3,3 0 0,1 12,19M17,3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V7L17,3Z");
 
+        /// <summary>The Image icon.</summary>
         // MDI "image" (verbatim)
-        internal static readonly StreamGeometry Image = StreamGeometry.Parse(
+        public static readonly StreamGeometry Image = StreamGeometry.Parse(
             "M8.5,13.5L11,16.5L14.5,12L19,18H5M21,19V5C21,3.89 20.1,3 19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19Z");
 
         // ── Edit operations ───────────────────────────────────────────────────
@@ -34,16 +36,19 @@ namespace MxPlot.UI.Avalonia.Helpers
         internal static readonly StreamGeometry Edit = StreamGeometry.Parse(
             "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z");
 
+        /// <summary>The Copy icon.</summary>
         // MDI "content-copy" (verbatim)
-        internal static readonly StreamGeometry Copy = StreamGeometry.Parse(
+        public static readonly StreamGeometry Copy = StreamGeometry.Parse(
             "M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z");
 
+        /// <summary>The Paste icon.</summary>
         // Original - no upstream match
-        internal static readonly StreamGeometry Paste = StreamGeometry.Parse(
+        public static readonly StreamGeometry Paste = StreamGeometry.Parse(
             "M19,20H5V9H19M19,7H5A2,2 0 0,0 3,9V20A2,2 0 0,0 5,22H19A2,2 0 0,0 21,20V9A2,2 0 0,0 19,7M16,1H8V3H16V1M12,5A1,1 0 0,0 11,6A1,1 0 0,0 12,7A1,1 0 0,0 13,6A1,1 0 0,0 12,5Z");
 
+        /// <summary>The Link icon.</summary>
         // MDI "link-variant" (verbatim)
-        internal static readonly StreamGeometry Link = StreamGeometry.Parse(
+        public static readonly StreamGeometry Link = StreamGeometry.Parse(
             "M10.59,13.41C11,13.8 11,14.44 10.59,14.83C10.2,15.22 9.56,15.22 9.17,14.83C7.22,12.88 7.22,9.71 9.17,7.76V7.76L12.71,4.22C14.66,2.27 17.83,2.27 19.78,4.22C21.73,6.17 21.73,9.34 19.78,11.29L18.29,12.78C18.3,11.96 18.17,11.14 17.89,10.36L18.36,9.88C19.54,8.71 19.54,6.81 18.36,5.64C17.19,4.46 15.29,4.46 14.12,5.64L10.59,9.17C9.41,10.34 9.41,12.24 10.59,13.41M13.41,9.17C13.8,8.78 14.44,8.78 14.83,9.17C16.78,11.12 16.78,14.29 14.83,16.24V16.24L11.29,19.78C9.34,21.73 6.17,21.73 4.22,19.78C2.27,17.83 2.27,14.66 4.22,12.71L5.71,11.22C5.7,12.04 5.83,12.86 6.11,13.65L5.64,14.12C4.46,15.29 4.46,17.19 5.64,18.36C6.81,19.54 8.71,19.54 9.88,18.36L13.41,14.83C14.59,13.66 14.59,11.76 13.41,10.59C13,10.2 13,9.56 13.41,9.17Z");
 
         // From MDI "book-variant-multiple" - frame kept, inner shape replaced
@@ -101,8 +106,9 @@ namespace MxPlot.UI.Avalonia.Helpers
         internal static readonly StreamGeometry DotsVertical = StreamGeometry.Parse(
             "M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z");
 
+        /// <summary>The Palette icon.</summary>
         // From MDI "palette-outline" - body verbatim, the four dots redrawn as arcs
-        internal static readonly StreamGeometry Palette = StreamGeometry.Parse(
+        public static readonly StreamGeometry Palette = StreamGeometry.Parse(
             "M12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2C17.5,2 22,6 22,11A6,6 0 0,1 16,17H14.2C13.9,17 13.7,17.2 13.7,17.5C13.7,17.6 13.8,17.7 13.8,17.8C14.2,18.3 14.4,18.9 14.4,19.5C14.5,20.9 13.4,22 12,22M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C12.3,20 12.5,19.8 12.5,19.5C12.5,19.3 12.4,19.2 12.4,19.1C12,18.6 11.8,18.1 11.8,17.5C11.8,16.1 12.9,15 14.3,15H16A4,4 0 0,0 20,11C20,7.1 16.4,4 12,4M6.5,10A1.5,1.5 0 0,1 8,11.5A1.5,1.5 0 0,1 6.5,13A1.5,1.5 0 0,1 5,11.5A1.5,1.5 0 0,1 6.5,10M9,6.5A1.5,1.5 0 0,1 10.5,8A1.5,1.5 0 0,1 9,9.5A1.5,1.5 0 0,1 7.5,8A1.5,1.5 0 0,1 9,6.5M15,6.5A1.5,1.5 0 0,1 16.5,8A1.5,1.5 0 0,1 15,9.5A1.5,1.5 0 0,1 13.5,8A1.5,1.5 0 0,1 15,6.5M18,10A1.5,1.5 0 0,1 19.5,11.5A1.5,1.5 0 0,1 18,13A1.5,1.5 0 0,1 16.5,11.5A1.5,1.5 0 0,1 18,10Z");
 
 
@@ -118,8 +124,15 @@ namespace MxPlot.UI.Avalonia.Helpers
 
         // ── Controls ──────────────────────────────────────────────────────────
 
+        // Original - no upstream match: a main view with a side view to its right and one below, the layout of
+        // the orthogonal views, in outline. Drawn on a 14x14 grid, the size it is shown at, with lines one unit
+        // wide (each pane is an outer and an inner rectangle under the even-odd fill rule).
+        internal static readonly StreamGeometry OrthogonalViews = StreamGeometry.Parse(
+            "M0,0H9V9H0Z M1,1H8V8H1Z M10,0H14V9H10Z M11,1H13V8H11Z M0,10H9V14H0Z M1,11H8V13H1Z");
+
+        /// <summary>The Cube icon.</summary>
         // MDI "cube-outline" (verbatim)
-        internal static readonly StreamGeometry Cube = StreamGeometry.Parse(
+        public static readonly StreamGeometry Cube = StreamGeometry.Parse(
             "M21,16.5C21,16.88 20.79,17.21 20.47,17.38L12.57,21.82C12.41,21.94 12.21,22 12,22C11.79,22 11.59,21.94 11.43,21.82L3.53,17.38C3.21,17.21 3,16.88 3,16.5V7.5C3,7.12 3.21,6.79 3.53,6.62L11.43,2.18C11.59,2.06 11.79,2 12,2C12.21,2 12.41,2.06 12.57,2.18L20.47,6.62C20.79,6.79 21,7.12 21,7.5V16.5M12,4.15L6.04,7.5L12,10.85L17.96,7.5L12,4.15M5,15.91L11,19.29V12.58L5,9.21V15.91M19,15.91V9.21L13,12.58V19.29L19,15.91Z");
 
         // ── Tabs ──────────────────────────────────────────────────────────────
@@ -135,8 +148,9 @@ namespace MxPlot.UI.Avalonia.Helpers
         // Original - no upstream match
         internal static readonly StreamGeometry Processing = StreamGeometry.Parse(
             "M7,5 H17 A2,2 0 0,1 19,7 V17 A2,2 0 0,1 17,19 H7 A2,2 0 0,1 5,17 V7 A2,2 0 0,1 7,5 Z M17,17 V7 H7 V17 H17 Z M9,9 H15 V15 H9 Z M9,2 H11 V4 H9 Z M13,2 H15 V4 H13 Z M9,20 H11 V22 H9 Z M13,20 H15 V22 H13 Z M2,9 H4 V11 H2 Z M2,13 H4 V15 H2 Z M20,9 H22 V11 H20 Z M20,13 H22 V15 H20 Z");
+        /// <summary>The Gear icon.</summary>
         // From MDI "cog"/"cog-outline" - ring and body combined
-        internal static readonly StreamGeometry Gear = StreamGeometry.Parse(
+        public static readonly StreamGeometry Gear = StreamGeometry.Parse(
             "M12,8A4,4 0 0,1 16,12A4,4 0 0,1 12,16A4,4 0 0,1 8,12A4,4 0 0,1 12,8M12,10A2,2 0 0,0 10,12A2,2 0 0,0 12,14A2,2 0 0,0 14,12A2,2 0 0,0 12,10M10,22C9.75,22 9.54,21.82 9.5,21.58L9.13,18.93C8.5,18.68 7.96,18.34 7.44,17.94L4.95,18.95C4.73,19.03 4.46,18.95 4.34,18.73L2.34,15.27C2.21,15.05 2.27,14.78 2.46,14.63L4.57,12.97C4.53,12.65 4.5,12.33 4.5,12C4.5,11.67 4.53,11.34 4.57,11L2.46,9.37C2.27,9.22 2.21,8.95 2.34,8.73L4.34,5.27C4.46,5.05 4.73,4.96 4.95,5.05L7.44,6.05C7.96,5.66 8.5,5.32 9.13,5.07L9.5,2.42C9.54,2.18 9.75,2 10,2H14C14.25,2 14.46,2.18 14.5,2.42L14.87,5.07C15.5,5.32 16.04,5.66 16.56,6.05L19.05,5.05C19.27,4.96 19.54,5.05 19.66,5.27L21.66,8.73C21.78,8.95 21.73,9.22 21.54,9.37L19.43,11C19.47,11.34 19.5,11.67 19.5,12C19.5,12.33 19.47,12.65 19.43,12.97L21.54,14.63C21.73,14.78 21.78,15.05 21.66,15.27L19.66,18.73C19.54,18.95 19.27,19.03 19.05,18.95L16.56,17.94C16.04,18.34 15.5,18.68 14.87,18.93L14.5,21.58C14.46,21.82 14.25,22 14,22H10Z");
 
         // MDI "wrench" (verbatim)
@@ -169,28 +183,33 @@ namespace MxPlot.UI.Avalonia.Helpers
         internal static readonly StreamGeometry PushPin = StreamGeometry.Parse(
             "M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12Z");
 
+        /// <summary>The TrashCan icon.</summary>
         // MDI "trash-can-outline" (verbatim)
-        internal static readonly StreamGeometry TrashCan = StreamGeometry.Parse(
+        public static readonly StreamGeometry TrashCan = StreamGeometry.Parse(
             "M9,3V4H4V6H5V19A2,2 0 0,0 7,21H17A2,2 0 0,0 19,19V6H20V4H15V3H9M7,6H17V19H7V6M9,8V17H11V8H9M13,8V17H15V8H13Z");
 
+        /// <summary>The Layers icon.</summary>
         // MDI "layers" (verbatim)
-        internal static readonly StreamGeometry Layers = StreamGeometry.Parse(
+        public static readonly StreamGeometry Layers = StreamGeometry.Parse(
             "M12,16L19.36,10.27L21,9L12,2L3,9L4.63,10.27M12,18.54L4.62,12.81L3,14.07L12,21.07L21,14.07L19.37,12.8L12,18.54Z");
 
+        /// <summary>The Plus icon.</summary>
         // MDI "plus" (verbatim)
-        internal static readonly StreamGeometry Plus = StreamGeometry.Parse(
+        public static readonly StreamGeometry Plus = StreamGeometry.Parse(
             "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z");
 
         // Original - no upstream match
         internal static readonly StreamGeometry SelectRect = StreamGeometry.Parse(
             "M3,7H5V5H7V3H5A2,2 0 0,0 3,5V7M21,5A2,2 0 0,0 19,3H17V5H19V7H21V5M7,21H5V19H3V21A2,2 0 0,0 5,23H7V21M19,21V19H21V21A2,2 0 0,0 19,23H17V21H19M9,5H11V3H9V5M11,21H9V23H11V21M15,5H17V3H15V5M15,21H17V23H15V21M3,11H5V9H3V11M21,9H19V11H21V9M3,15H5V13H3V15M21,13H19V15H21V13Z");
 
+        /// <summary>The Eye icon.</summary>
         // MDI "eye" (verbatim)
-        internal static readonly StreamGeometry Eye = StreamGeometry.Parse(
+        public static readonly StreamGeometry Eye = StreamGeometry.Parse(
             "M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17M12,4.5C7,4.5 2.73,7.61 1,12C2.73,16.39 7,19.5 12,19.5C17,19.5 21.27,16.39 23,12C21.27,7.61 17,4.5 12,4.5Z");
 
+        /// <summary>The EyeOff icon.</summary>
         // From MDI "eye-off" - slash endpoints nudged
-        internal static readonly StreamGeometry EyeOff = StreamGeometry.Parse(
+        public static readonly StreamGeometry EyeOff = StreamGeometry.Parse(
             "M11.83,9L15,12.16C15,12.11 15,12.05 15,12A3,3 0 0,0 12,9C11.94,9 11.89,9 11.83,9M7.53,9.8L9.08,11.35C9.03,11.56 9,11.77 9,12A3,3 0 0,0 12,15C12.22,15 12.44,14.97 12.65,14.92L14.2,16.47C13.53,16.8 12.79,17 12,17A5,5 0 0,1 7,12C7,11.21 7.2,10.47 7.53,9.8M2,4.27L4.28,6.55L4.73,7C3.08,8.3 1.78,10 1,12C2.73,16.39 7,19.5 12,19.5C13.55,19.5 15.03,19.13 16.38,18.5L16.81,18.92L19.73,21.85L21,20.54L3.27,2.82L2,4.27M12,7A5,5 0 0,1 17,12C17,12.64 16.87,13.26 16.64,13.82L19.57,16.75C21.07,15.5 22.27,13.86 23,12C21.27,7.61 17,4.5 12,4.5C10.6,4.5 9.26,4.75 8,5.2L10.17,7.35C10.74,7.13 11.35,7 12,7Z");
 
         // From MDI "sine-wave" - coordinates rounded
@@ -311,7 +330,8 @@ namespace MxPlot.UI.Avalonia.Helpers
             // Matches ValueRangeBar's Min/Max "seek" button icon color (SearchEnabledBrush),
             // so Find Min/Max reads as the same action wherever it appears.
             [FindMinMax] = new SolidColorBrush(Color.FromRgb(180, 60, 60)),
-            [Cube] = new SolidColorBrush(Color.Parse("#4FC3F7")),  // Light Blue 300
+            [Cube] = new SolidColorBrush(Color.Parse("#FFA726")),  // Orange 400
+            [OrthogonalViews] = new SolidColorBrush(Color.Parse("#42A5F5")),  // Blue 400
             [Metadata] = new SolidColorBrush(Color.Parse("#26C6DA")),  // Cyan 400
             [Database] = new SolidColorBrush(Color.Parse("#5C6BC0")),  // Indigo 400
             [Processing] = new SolidColorBrush(Color.Parse("#8D6E63")),  // Brown 400
@@ -348,6 +368,18 @@ namespace MxPlot.UI.Avalonia.Helpers
             [CheckboxChecked] = new SolidColorBrush(Color.Parse("#26C6DA")),  // Cyan 400
             [CheckboxUnchecked] = new SolidColorBrush(Color.Parse("#78909C")),  // Blue Grey 400
         };
+
+        /// <summary>
+        /// Creates the icon of a menu item: <paramref name="icon"/> in its default color, when it has one.
+        /// </summary>
+        /// <param name="icon">The icon.</param>
+        /// <param name="size">Width and height of the icon.</param>
+        public static global::Avalonia.Controls.PathIcon CreateIcon(Geometry icon, double size = 12)
+        {
+            var glyph = new global::Avalonia.Controls.PathIcon { Data = icon, Width = size, Height = size };
+            if (DefaultBrush(icon) is { } brush) glyph.Foreground = brush;
+            return glyph;
+        }
 
         /// <summary>Returns the default colour brush for the given icon geometry, or <c>null</c> if unknown.</summary>
         internal static IBrush? DefaultBrush(Geometry? icon) =>

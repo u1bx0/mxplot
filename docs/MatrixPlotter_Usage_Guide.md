@@ -532,7 +532,7 @@ the UI thread.
 
 ## Linked Plotters
 
-Use `LinkRefresh` to keep two plotters synchronized. When either calls `Refresh()`, the other
+Use `LinkRefresh` to link a child plotter to a parent. When either calls `Refresh()`, the other
 refreshes automatically. This matters when both windows share the same `T[]` frame buffers, since
 a `ValueRange` invalidation on one must be reflected in the other.
 
@@ -558,10 +558,9 @@ plotter.UnlinkRefresh(otherPlotter);
 
 When the parent closes, all linked children are closed automatically.
 
-> `LinkRefresh` is a peer-to-peer refresh relay. It is unrelated to the internal `LinkedView`
-> mechanism that drives live-derived windows (Spatial Filter sync, Log Transform sync, orthogonal
-> live extracts), which is not part of the public API. The public `LinkedSource` /
-> `LinkedSourceExcludedAxes` properties that existed up to 0.2.0 were removed in 0.3.0.
+> `LinkRefresh` relays `Refresh()` between a parent and its linked child. Windows whose content is recomputed
+> from a source window (Live update results, ROI View, orthogonal live extracts) are driven by a separate
+> internal mechanism; a plugin opens such a window with `IMatrixPlotterContext.ShowLiveMatrixPlotter`.
 
 ---
 

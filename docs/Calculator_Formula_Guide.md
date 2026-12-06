@@ -2,10 +2,11 @@
 
 **MxPlot.UI.Avalonia / MxPlot.App**
 
-> Last Updated: 2026-11-26 (v0.7.0)
+> Last Updated: 2026-12-04 (v0.8.0-dev3). Complex numbers and named values were added in v0.8.0; before that, results were always `double`.
 
 A formula computes a new value for every pixel. It can use the pixel coordinates, the position along
-the axes, and the data of one or more windows. Results are always `double`.
+the axes, and the data of one or more windows. A result is `double`, or `Complex` when the formula
+gives a complex value (see [Complex Numbers](#complex-numbers)).
 
 ## Contents
 
@@ -14,11 +15,13 @@ the axes, and the data of one or more windows. Results are always `double`.
 3. [Variables](#variables)
 4. [Reading Data](#reading-data)
 5. [Operators and Constants](#operators-and-constants)
-6. [Functions](#functions)
-7. [Values Outside the Data (NaN)](#values-outside-the-data-nan)
-8. [Results That Follow Their Source](#results-that-follow-their-source)
-9. [Using Create Data from a Host Application](#using-create-data-from-a-host-application)
-10. [Notes and Limitations](#notes-and-limitations)
+6. [Named Values](#named-values)
+7. [Functions](#functions)
+8. [Complex Numbers](#complex-numbers)
+9. [Values Outside the Data (NaN)](#values-outside-the-data-nan)
+10. [Results That Follow Their Source](#results-that-follow-their-source)
+11. [Using Create Data from a Host Application](#using-create-data-from-a-host-application)
+12. [Notes and Limitations](#notes-and-limitations)
 
 ---
 
@@ -29,13 +32,17 @@ the axes, and the data of one or more windows. Results are always `double`.
 | Where | **Processing > Calculator…** in a `MatrixPlotter` | **Create Data…** in the MxPlot.App main menu |
 | Data it reads | The window's own data, as `m1` | Any number of windows, as `m1`, `m2`, … (or none) |
 | Grid and axes of the result | Those of the source | Those you define, or those of a reference window |
-| Following the source | **Sync source data** | **Keep updated** |
 
 In both dialogs:
 
+- **Live update** keeps the result following the data it is computed from.
 - The **?** button opens a searchable list of operators and functions.
-- The **Up / Down** keys (or the ▾ button) recall formulas applied earlier in the same session.
+- The **Ctrl+Up / Ctrl+Down** keys (or the ▾ button) recall formulas applied earlier in the same session.
 - An invalid formula tints the box and shows what is wrong.
+- The formula box takes several lines: **Enter** applies, **Shift+Enter** breaks the line, and the box scrolls
+  when the text is longer than it. In the Calculator, drag the grip under the box to change its height;
+  double-click the grip to return to the usual height. In Create Data the box fills the height the window has
+  left over, so resize the window to change it.
 
 ### Calculator
 
@@ -105,6 +112,25 @@ Coordinates (`x`, `y`, `r`) are in the physical units of the data.
 | Difference of data on different grids | `m1(x, y) - m2(x, y)` |
 | Overlay shifted data, ignoring missing parts | `sum(m1(x - 0.5, y), m2(x, y))` |
 
+### Complex data (for example after an FFT)
+
+Here `m1` is complex data. These formulas give a complex result unless they use `real`, `imag`, `abs`
+or `arg`.
+
+| Purpose | Formula |
+|---|---|
+| Low-pass filter: keep the frequencies within 20 of the origin | `m1 * (r <= 20)` |
+| High-pass filter | `m1 * (r > 20)` |
+| Band-pass filter with a smooth edge | `m1 * gauss(r - 30, 5)` |
+| Linear phase ramp along x (a shift of the image once transformed back) | `m1 * exp(-i * tau * 3 * x)` |
+| Magnitude | `abs(m1)` |
+| Phase, from −π to π | `arg(m1)` |
+| Real part / imaginary part | `real(m1)` / `imag(m1)` |
+| Complex conjugate | `conj(m1)` |
+| Intensity | `real(m1 * conj(m1))` |
+| Turn real data into a phase factor | `exp(i * m1)` |
+| Two real windows as one complex value | `m1 + i * m2` |
+
 ### Generating data (Create Data without references)
 
 | Purpose | Formula |
@@ -117,6 +143,8 @@ Coordinates (`x`, `y`, `r`) are in the physical units of the data.
 | Wave moving outward (Time axis, 20 frames per period) | `cos(tau * (r / 0.5 - it / 20))` |
 | Focused beam through focus (Z axis, Rayleigh length 1) | `gauss2d(x, y, 0.2 * sqrt(1 + z * z)) / (1 + z * z)` |
 | Noisy test image | `poisson(100 * gauss2d(x, y, 0.3)) + randn(10, 2)` |
+| Line-and-space surface, height 0.5, period 2, rounded edges | `0.5 * (1 - smoothstep(0.15, 0.35, abs(fract(x / 2) - 0.5))) + randn(0, 0.01)` |
+| The same as a confocal Z stack (Z axis from -1 to 2.5) | See [Named Values](#named-values) |
 
 ---
 
@@ -166,8 +194,10 @@ Variable and reference names are case-sensitive. Function names, constants and `
   - **Calculator**: the frame being processed.
   - **Create Data**: the frame being computed if the reference has as many frames as the result,
     otherwise the frame the reference window shows.
-- Structured data such as `Complex` is read as a number, in the value mode the window shows
-  (magnitude, phase, real part, and so on).
+- `Complex` data is read as a complex value, whatever value mode its window shows. Take it apart with
+  `real(m1)`, `imag(m1)`, `abs(m1)` or `arg(m1)`. `m1.Max()` and `m1.Min()` are of the magnitude.
+  Positions and frames (`ix`, `x`, `frame`, …) must be real.
+- Other structured data is read as a number, in the value mode the window shows.
 
 ---
 
@@ -185,9 +215,42 @@ From lowest to highest precedence:
 | `*` `/` `%` | `%` keeps the sign of the left operand; see `mod` |
 | `-` `+` `!` (unary) | |
 
-Every value is a number, and any non-zero value counts as true. Constants: `pi`, `tau` (2π), `e`,
-`true`, `false`. For a power write `pow(a, b)`; `^` is not accepted. A formula is written in ASCII
-characters only.
+Every value is a real or a complex number, and any non-zero value counts as true. Constants: `pi`,
+`tau` (2π), `e`, `i` (the imaginary unit), `true`, `false`. A variable or reference called `i` takes
+precedence over the constant. For a power write `pow(a, b)`; `^` is not accepted. A formula is written
+in ASCII characters only.
+
+---
+
+## Named Values
+
+A value that is used more than once, or that is easier to read on its own, can be given a name. The result
+is written first; each part after a `;` defines a name:
+
+```
+gauss(z - 1.5 * S, 0.25) * (0.3 + 0.7 * S) * edge + randn(0, 0.02);
+  u = abs(fract(x / 2) - 0.5);
+  S = 1 - smoothstep(0.15, 0.35, u);
+  edge = 1 - 0.8 * gauss(u - 0.25, 0.04)
+```
+
+This makes a confocal Z stack of a line-and-space surface (use Create Data with a Z axis from -1 to 2.5, in
+steps of 0.08 or less). `u` is the distance from the center of a line, as a fraction of the period 2; `S` is
+1 on a line and 0 in a space, with edges that are rounded over 0.2 of a period, so the surface is at
+`1.5 * S`. The signal peaks in Z at the surface, with a width of 0.25 (`gauss(.., 0.25)`: the axial
+resolution), is weaker in the spaces (`0.3 + 0.7 * S`), drops out at the side walls (`edge`), and has noise.
+
+| | |
+|---|---|
+| Form | `result; name = expression; name = expression`. The result is one expression. A last `;` is optional |
+| Order | A definition may use the names above it; the result may use all of them. A name used above its definition is an error that says so |
+| Names | Letters, digits and `_`, not starting with a digit. Case-sensitive. A name is defined once, and cannot be a variable (`x`, `iz`), a reference (`m1`), a function (`sin`) or a constant (`pi`, `i`) |
+| Types | A name has the type of its value, real or complex: `abs(S); S = x + i * m1` |
+| Evaluation | Each definition is worked out once for each pixel, in order, before the result. `n - n; n = randn(0, 1)` is always 0 |
+| Layout | Line breaks and spaces are free. In the formula box, Shift+Enter breaks the line |
+
+Named values are values, not a programming language: an existing name cannot be assigned again, and there are
+no function definitions, loops or scopes. Whatever needs more is written as one expression.
 
 ---
 
@@ -198,6 +261,16 @@ characters only.
 | Trigonometric | `sin` `cos` `tan` `asin` `acos` `atan` `atan2(y, x)` `sinh` `cosh` `tanh` |
 | Exponential | `exp` `log` (natural) `log2` `log10` `sqrt` `pow(x, y)` `hypot(x, y)` |
 | Rounding and range | `abs` `sign` `floor` `ceil` `round` (half away from zero) `min(a, b)` `max(a, b)` `clamp(x, min, max)` `fract` `mod(a, b)` |
+
+### Complex
+
+| Function | Gives |
+|---|---|
+| `real(z)` / `imag(z)` | The real / imaginary part of `z` |
+| `abs(z)` | The magnitude of `z` |
+| `arg(z)` | The phase of `z`, from −π to π |
+| `conj(z)` | The complex conjugate of `z` |
+| `exp(z)` | e to the power `z`. A phase factor of angle `a`: `exp(i * a)` |
 
 ### Shapes
 
@@ -237,6 +310,38 @@ follows its source.
 
 ---
 
+## Complex Numbers
+
+A value in a formula is real or complex, and the type of the result follows from the formula:
+
+| Formula | `m1` is | Result |
+|---|---|---|
+| `m1 * 2 + sin(x)` | real data | `double` |
+| `m1 * (r <= 20)` | complex data | `Complex` |
+| `abs(m1)`, `real(m1)`, `arg(m1)` | complex data | `double` |
+| `m1 * exp(i * x)` | real data | `Complex` |
+
+- A number is promoted to complex where it meets a complex value, so `m1 * (r <= 20)` is a complex
+  value times a real mask and keeps the phase of `m1`.
+- `+ - * /`, unary `-`, `==`, `!=`, `!`, `&&`, `||` and `? :` work on complex values. A complex
+  value is true when it is not zero, and two values are equal when both parts are.
+- `<`, `<=`, `>`, `>=` and `%` need real values. Compare `abs(z)`, `real(z)`, `imag(z)` or `arg(z)`
+  instead.
+- A function that has a complex form (`real` `imag` `abs` `arg` `conj` `exp`) takes a complex
+  argument. Any other function (`sin`, `sqrt`, `floor`, `max`, …) needs real arguments and a complex
+  one is rejected with a message; take the value apart first, as in `sqrt(abs(m1))`. More functions can be
+  given a complex form where they are wanted.
+- `m1(x, y)` interpolates the real and the imaginary part separately.
+- The dialog of the Calculator shows **Result type** under the formula when the data or the formula is
+  complex. The type is fixed when the formula is applied; a result that follows its source stays the
+  type its formula gave, also after **Edit Formula…**. When it is changed from real to complex or the
+  other way, the window is given new data of that type.
+- In Create Data, a reference window with complex data is read as complex in the same way, and a real
+  and a complex window can be combined (`m1 + i * m2`). **Update** writes into the data of the window
+  in place only for a real result; a complex result replaces the data of the window.
+
+---
+
 ## Values Outside the Data (NaN)
 
 A read outside the data, or of a frame that does not exist, gives NaN, and NaN passes through
@@ -253,19 +358,19 @@ counts as true.
 
 ## Results That Follow Their Source
 
-### Sync source data (Calculator)
+### Live update (Calculator)
 
 The result window follows the current frame of its source and is recomputed when the source is
 refreshed. For multi-frame data, check **This frame only** to enable it. The formula of such a window
 can be changed later with **Data > View > Edit Formula…**.
 
-### Keep updated (Create Data)
+### Live update (Create Data)
 
 The result is one frame, computed from the frame each reference shows. It is recomputed when a
 reference is redrawn, changes its frame or value mode, or has its data replaced.
 
 - In MxPlot.App the result is marked **fx** in the window list, its inputs are tinted while it is
-  selected, and **Edit Formula…** in its context menu changes it.
+  selected, and **Edit Formula…** in its context menu changes the formula. The references and the grid stay as they are.
 - The result stops following when it or a reference is closed, and stays as an ordinary window.
 - A result can be a reference of another result, but cannot depend on itself.
 - If a reference changes size, the result keeps its grid; pixels the reference does not reach are NaN.
@@ -295,7 +400,11 @@ Call it on the UI thread.
 
 ## Notes and Limitations
 
-- Results are `double`. The size of a new result is its pixel count × 8 bytes.
+- Results are `double`, or `Complex` when the formula gives a complex value. The size of a new result is
+  its pixel count × 8 bytes, or × 16 for a complex result.
+- Complex data is no longer read in the value mode of its window. A formula written for the old reading
+  of complex data (`m1` as its magnitude, phase, …) needs `abs(m1)`, `arg(m1)`, `real(m1)` or `imag(m1)`.
 - For Virtual data, `MaxAll()` and `MinAll()` count only the frames whose range is already known.
 - `m1(x, y)` interpolates within one frame; there is no interpolation along other axes.
-- The formula history is kept only while the application is running.
+- The formula history is kept only while the application is running. A formula of several lines is kept as
+  written, and the list shows it on one line.

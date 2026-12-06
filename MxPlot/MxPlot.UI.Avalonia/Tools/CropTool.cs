@@ -145,7 +145,7 @@ namespace MxPlot.UI.Avalonia.Tools
         /// <summary>
         /// For <see cref="CropRole.Leader"/>: set before <see cref="Invoke"/> to disable the
         /// panel's own "Replace data" checkbox - either because this window is a genuine
-        /// <see cref="MatrixPlotter.IsSyncFollower"/>, or because the host opted out via
+        /// <see cref="MatrixPlotter.IsFollower"/>, or because the host opted out via
         /// <see cref="MatrixPlotter.AllowDataReplace"/>. See <see cref="MatrixPlotter.IsReplaceDataBlocked"/>.
         /// </summary>
         internal bool IsReplaceDataBlocked { get; set; }
@@ -880,7 +880,7 @@ namespace MxPlot.UI.Avalonia.Tools
             _replaceDataChk = ControlFactory.MakeCheckBox("Replace data", fontSize: PanelFontSize);
             _replaceDataChk.Margin = new Thickness(0, 0, 0, -10);
             _replaceDataChk.IsChecked = _lastReplaceData;
-            ProcessingDialogBase.LockReplaceCheckBoxForLinkWindow(_replaceDataChk, IsReplaceDataBlocked);
+            ProcessingDialogBase.LockBlockedReplaceCheckBox(_replaceDataChk, IsReplaceDataBlocked);
 
             _thisFrameOnlyChk = ControlFactory.MakeCheckBox("This frame only", fontSize: PanelFontSize);
             _thisFrameOnlyChk.Margin = new Thickness(0, 0, 0, -7);

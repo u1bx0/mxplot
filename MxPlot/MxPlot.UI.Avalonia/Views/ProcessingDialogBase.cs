@@ -39,18 +39,18 @@ namespace MxPlot.UI.Avalonia.Views
         /// <c>thisFrameOnlyDefault</c> was <see langword="null"/> (not applicable for this dialog/data).
         /// Subclasses place this control wherever it belongs in their own content — unlike
         /// <see cref="ReplaceDataCheckBox"/>, it is not auto-inserted by <see cref="FinalizeContent"/>,
-        /// since its natural position varies (e.g. next to a "Sync source data" checkbox).
+        /// since its natural position varies (e.g. next to a "Live update" checkbox).
         /// </summary>
         protected readonly CheckBox? ThisFrameOnlyCheckBox;
 
         /// <summary>
-        /// The shared "Sync source data" checkbox, or <see langword="null"/> when the constructor's
-        /// <c>showSyncSource</c> was <see langword="false"/>. It is always shown, and enabled only
+        /// The shared "Live update" checkbox, or <see langword="null"/> when the constructor's
+        /// <c>showLiveUpdate</c> was <see langword="false"/>. It is always shown, and enabled only
         /// while <see cref="ThisFrameOnlyCheckBox"/> is checked (or absent, i.e. single-frame data).
         /// Checking it clears and disables <see cref="ReplaceDataCheckBox"/>, since a live result
         /// cannot also overwrite its source. Place it with <see cref="BuildFrameOptions"/>.
         /// </summary>
-        protected readonly CheckBox? SyncSourceCheckBox;
+        protected readonly CheckBox? LiveUpdateCheckBox;
 
         /// <summary>
         /// The materialization warning banner (or <see langword="null"/> if <c>src</c> was never
@@ -64,11 +64,9 @@ namespace MxPlot.UI.Avalonia.Views
         private readonly Border? _materializationWarning;
         private readonly TextBlock? _materializationWarningText;
 
-        /// <param name="isLinkWindow">
-        /// Pass <see langword="true"/> when the owning window is itself being kept live by a
-        /// Log Transform / Spatial Filter sync. "Replace data" is disabled in that case — since
-        /// that window's content is auto-recomputed from its source, overwriting it in place
-        /// would just get silently clobbered again the next time the source refreshes.
+        /// <param name="isReplaceBlocked">
+        /// Whether "Replace data" is disabled: the window is updated from a source window, so its content
+        /// would be overwritten again, or its host does not allow the data to be replaced.
         /// </param>
         /// <param name="title">The dialog window's title.</param>
         /// <param name="width">The dialog window's initial width.</param>
@@ -86,22 +84,22 @@ namespace MxPlot.UI.Avalonia.Views
         /// </param>
         /// <param name="showReplaceData">
         /// Whether this dialog offers "Replace data" at all. Some operations (e.g. Spatial Filter,
-        /// which instead offers a live "Sync source data" mode) never replace in place.
+        /// which instead offers a live "Live update" mode) never replace in place.
         /// </param>
-        /// <param name="showSyncSource">
-        /// Whether this dialog offers "Sync source data" (<see cref="SyncSourceCheckBox"/>). Only
+        /// <param name="showLiveUpdate">
+        /// Whether this dialog offers "Live update" (<see cref="LiveUpdateCheckBox"/>). Only
         /// for operations whose caller can keep the result live; the checkbox itself does nothing
         /// without that.
         /// </param>
         protected ProcessingDialogBase(
             string title,
             double width = 280,
-            bool isLinkWindow = false,
+            bool isReplaceBlocked = false,
             bool canResize = true,
             IMatrixData? src = null,
             bool? thisFrameOnlyDefault = null,
             bool showReplaceData = true,
-            bool showSyncSource = false)
+            bool showLiveUpdate = false)
         {
             Title = title;
             Width = width;
@@ -117,7 +115,7 @@ namespace MxPlot.UI.Avalonia.Views
                 "Replace data",
                 hint: "Overwrite the current data instead of opening a new window");
             ReplaceDataCheckBox.Margin = new Thickness(0, 0, 0, -7);
-            LockReplaceCheckBoxForLinkWindow(ReplaceDataCheckBox, isLinkWindow);
+            LockBlockedReplaceCheckBox(ReplaceDataCheckBox, isReplaceBlocked);
 
             if (thisFrameOnlyDefault is bool defaultChecked)
             {
@@ -129,15 +127,15 @@ namespace MxPlot.UI.Avalonia.Views
                 ThisFrameOnlyCheckBox.IsCheckedChanged += (_, _) => UpdateMaterializationWarning();
             }
 
-            if (showSyncSource)
+            if (showLiveUpdate)
             {
                 string hint = "Keep the result live: re-apply when the source's active frame changes or its data is refreshed";
                 if (ThisFrameOnlyCheckBox != null)
                     hint += ". Available when \"This frame only\" is checked";
-                SyncSourceCheckBox = ControlFactory.MakeCheckBox("Sync source data", hint: hint);
-                ToolTip.SetShowOnDisabled(SyncSourceCheckBox, true);
+                LiveUpdateCheckBox = ControlFactory.MakeCheckBox("Live update", hint: hint);
+                ToolTip.SetShowOnDisabled(LiveUpdateCheckBox, true);
 
-                var sync = SyncSourceCheckBox;
+                var sync = LiveUpdateCheckBox;
                 void UpdateSyncAvailability()
                 {
                     bool available = ThisFrameOnlyCheckBox == null || ThisFrameOnlyCheckBox.IsChecked == true;
@@ -148,11 +146,11 @@ namespace MxPlot.UI.Avalonia.Views
                 if (ThisFrameOnlyCheckBox != null)
                     ThisFrameOnlyCheckBox.IsCheckedChanged += (_, _) => UpdateSyncAvailability();
 
-                // A live result cannot also replace its source; a link window can never re-enable Replace.
+                // A live result cannot also replace its source; a window with Replace blocked can never re-enable it.
                 sync.IsCheckedChanged += (_, _) =>
                 {
                     if (sync.IsChecked == true) ReplaceDataCheckBox.IsChecked = false;
-                    ReplaceDataCheckBox.IsEnabled = !isLinkWindow && sync.IsChecked != true;
+                    ReplaceDataCheckBox.IsEnabled = !isReplaceBlocked && sync.IsChecked != true;
                 };
             }
 
@@ -179,14 +177,14 @@ namespace MxPlot.UI.Avalonia.Views
         }
 
         /// <summary>
-        /// Builds the "This frame only" / "Sync source data" pair (whichever of the two exist) as one
+        /// Builds the "This frame only" / "Live update" pair (whichever of the two exist) as one
         /// block with a fixed spacing, for the subclass to place in its content. Returns
         /// <see langword="null"/> when neither exists.
         /// </summary>
         /// <param name="indent">Left indent of the block.</param>
         protected Control? BuildFrameOptions(double indent = 0)
         {
-            if (ThisFrameOnlyCheckBox == null && SyncSourceCheckBox == null) return null;
+            if (ThisFrameOnlyCheckBox == null && LiveUpdateCheckBox == null) return null;
 
             // The negative bottom margins trim the checkboxes' own padding; the top margin on the
             // second one sets the gap between the two.
@@ -196,10 +194,10 @@ namespace MxPlot.UI.Avalonia.Views
                 ThisFrameOnlyCheckBox.Margin = new Thickness(0, 0, 0, -7);
                 block.Children.Add(ThisFrameOnlyCheckBox);
             }
-            if (SyncSourceCheckBox != null)
+            if (LiveUpdateCheckBox != null)
             {
-                SyncSourceCheckBox.Margin = new Thickness(0, ThisFrameOnlyCheckBox != null ? 5 : 0, 0, -7);
-                block.Children.Add(SyncSourceCheckBox);
+                LiveUpdateCheckBox.Margin = new Thickness(0, ThisFrameOnlyCheckBox != null ? 5 : 0, 0, -7);
+                block.Children.Add(LiveUpdateCheckBox);
             }
             return block;
         }
@@ -210,7 +208,7 @@ namespace MxPlot.UI.Avalonia.Views
         /// </summary>
         protected RunChoices ReadChoices() => new(
             ThisFrameOnly: ThisFrameOnlyCheckBox?.IsChecked == true,
-            SyncSource: SyncSourceCheckBox?.IsChecked == true,
+            LiveUpdate: LiveUpdateCheckBox?.IsChecked == true,
             ReplaceData: _showReplaceData && ReplaceDataCheckBox.IsChecked == true);
 
         /// <summary>The dialog's result: <paramref name="parameters"/> together with <see cref="ReadChoices"/>.</summary>
@@ -252,7 +250,7 @@ namespace MxPlot.UI.Avalonia.Views
 
         /// <summary>
         /// Disables <paramref name="replaceCheckBox"/> and swaps in a tooltip explaining why,
-        /// when <paramref name="isLinkWindow"/> is <see langword="true"/>. Shared by every
+        /// when <paramref name="isReplaceBlocked"/> is <see langword="true"/>. Shared by every
         /// "Replace data" checkbox in the app — <see cref="ProcessingDialogBase"/> subclasses
         /// call it above; standalone dialogs that build their own checkbox instead of going
         /// through this base class call it directly too, so the disable-and-explain logic
@@ -263,13 +261,13 @@ namespace MxPlot.UI.Avalonia.Views
         /// controls by default. <see cref="ToolTip.ShowOnDisabledProperty"/> opts back in.
         /// </para>
         /// </summary>
-        internal static void LockReplaceCheckBoxForLinkWindow(CheckBox replaceCheckBox, bool isLinkWindow)
+        internal static void LockBlockedReplaceCheckBox(CheckBox replaceCheckBox, bool isReplaceBlocked)
         {
-            if (!isLinkWindow) return;
+            if (!isReplaceBlocked) return;
             replaceCheckBox.IsEnabled = false;
             replaceCheckBox.IsChecked = false;
             ToolTip.SetTip(replaceCheckBox,
-                "Disabled: this window is itself kept live by a sync, so its content would be overwritten again on the next update");
+                "Disabled: this window is updated from its source, so its content would be overwritten again on the next update");
             ToolTip.SetShowOnDisabled(replaceCheckBox, true);
         }
 
@@ -286,7 +284,8 @@ namespace MxPlot.UI.Avalonia.Views
         /// Typically calls <c>Close(result)</c> with the collected parameters.
         /// </param>
         /// <param name="okLabel">Label for the OK button (default: "OK").</param>
-        protected void FinalizeContent(Control mainContent, Action onOk, string okLabel = "OK")
+        /// <param name="cancelLabel">Label for the button that closes the dialog without a result (default: "Cancel").</param>
+        protected void FinalizeContent(Control mainContent, Action onOk, string okLabel = "OK", string cancelLabel = "Cancel")
         {
             var okBtn = new Button
             {
@@ -302,7 +301,7 @@ namespace MxPlot.UI.Avalonia.Views
 
             var cancelBtn = new Button
             {
-                Content = "Cancel",
+                Content = cancelLabel,
                 Width = 80,
                 MinHeight = 26,
                 Padding = new Thickness(8, 4),

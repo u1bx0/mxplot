@@ -1139,7 +1139,11 @@ namespace MxPlot.UI.Avalonia.Controls
                 menu.Items.Add(MakeItem("Extract...", () => ExtractDimensionRequested?.Invoke(this, EventArgs.Empty), MenuIcons.Duplicate));
             menu.Items.Add(new Separator());
 
-            // ④ Overlay creation submenu
+            // ④ The two overlays used most are offered here as well as in the submenu.
+            menu.Items.Add(MakeItem("Add Line", () => OverlayManager.StartCreating(new LineObject()), MenuIcons.Plus));
+            menu.Items.Add(MakeItem("Add Rectangle", () => OverlayManager.StartCreating(new RectObject()), MenuIcons.Plus));
+
+            // ⑤ Overlay creation submenu
             var overlayMenu = new MenuItem { Header = "Overlay", FontSize = 11 };
             overlayMenu.Icon = MakeIconSlot(MenuIcons.Layers);
 
@@ -1174,36 +1178,7 @@ namespace MxPlot.UI.Avalonia.Controls
             e.Handled = true;
         }
 
-        private static Control? BuildMenuItem(OverlayMenuEntry oi)
-        {
-            if (oi.IsSeparator) return new Separator();
-            if (!oi.IsVisible) return null;
-
-            var item = new MenuItem { Header = oi.Header, FontSize = 11 };
-            if (oi.Icon != null)
-                item.Icon = MakeIconSlot(oi.Icon);
-            if (oi.Tooltip != null)
-                ToolTip.SetTip(item, oi.Tooltip);
-
-            if (oi.Children != null)
-            {
-                foreach (var child in oi.Children)
-                {
-                    var built = BuildMenuItem(child);
-                    if (built != null) item.Items.Add(built);
-                }
-            }
-            else
-            {
-                if (oi.IsChecked)
-                {
-                    item.ToggleType = MenuItemToggleType.Radio;
-                    item.IsChecked = true;
-                }
-                item.Click += (_, _) => oi.Handler?.Invoke();
-            }
-            return item;
-        }
+        private static Control? BuildMenuItem(OverlayMenuEntry oi) => OverlayMenuFactory.Create(oi);
 
         private static MenuItem MakeItem(string header, Action click, Geometry? icon = null)
         {
@@ -1214,12 +1189,6 @@ namespace MxPlot.UI.Avalonia.Controls
             return item;
         }
 
-        private static PathIcon MakeIconSlot(Geometry icon)
-        {
-            var pi = new PathIcon { Data = icon, Width = 12, Height = 12 };
-            var brush = MenuIcons.DefaultBrush(icon);
-            if (brush != null) pi.Foreground = brush;
-            return pi;
-        }
+        private static PathIcon MakeIconSlot(Geometry icon) => OverlayMenuFactory.MakeIconSlot(icon);
     }
 }

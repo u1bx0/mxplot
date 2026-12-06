@@ -69,6 +69,16 @@ namespace MxPlot.UI.Avalonia.Controls
         /// <summary>The 🧊 orthogonal-view toggle button (right of the indicator).</summary>
         public ToggleButton FreezeButton => _freezeButton;
 
+        /// <summary>
+        /// Whether the axis options button (rename, scale and so on) is shown. <see langword="true"/> by default;
+        /// a host that does not handle those requests hides it.
+        /// </summary>
+        public bool ShowOptionsButton
+        {
+            get => _axisConfigButton.IsVisible;
+            set => _axisConfigButton.IsVisible = value;
+        }
+
         /// <summary>Fired when the user selects "Rename Axis" from the config menu.</summary>
         public event EventHandler? RenameAxisRequested;
 
@@ -217,10 +227,10 @@ namespace MxPlot.UI.Avalonia.Controls
             {
                 Content = new PathIcon
                 {
-                    Data = MenuIcons.Cube,
+                    Data = MenuIcons.OrthogonalViews,
                     Width = 14,
                     Height = 14,
-                    Foreground = MenuIcons.DefaultBrush(MenuIcons.Cube),
+                    Foreground = MenuIcons.DefaultBrush(MenuIcons.OrthogonalViews),
                 },
                 Width = 26,
                 Height = 22,
@@ -231,7 +241,7 @@ namespace MxPlot.UI.Avalonia.Controls
                 BorderBrush = new SolidColorBrush(Color.FromArgb(120, 160, 160, 160)),
                 BorderThickness = new Thickness(1),
             };
-            ToolTip.SetTip(_freezeButton, $"Volume: XY-{axis.Name}");
+            ToolTip.SetTip(_freezeButton, $"Orthogonal: X-{axis.Name}");
 
             // ── AxisConfig button (⋮) ── shared by every axis ────────────────
             _axisConfigButton = new Button
@@ -524,7 +534,7 @@ namespace MxPlot.UI.Avalonia.Controls
         {
             _nameLabel.Text = _axis.Name;
             ToolTip.SetTip(_nameLabel, BuildAxisLabelTooltip());
-            ToolTip.SetTip(_freezeButton, $"Volume: XY-{_axis.Name}");
+            ToolTip.SetTip(_freezeButton, $"Orthogonal: X-{_axis.Name}");
             // ContextMenu is rebuilt fresh by BuildAxisConfigMenu() on every click, so there is
             // nothing more to update here.
         }

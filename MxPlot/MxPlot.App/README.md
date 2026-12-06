@@ -70,8 +70,8 @@ It is more than a demo. While it naturally showcases `MatrixData<T>` and the `Ma
 - **Create Data…** in the main menu builds a new window from a formula such as `sin(x) * cos(y)`; the grid and the axes are set in the dialog
 - Add other open windows as references (`m1`, `m2`) to compute across them, e.g. `m1 - m2`; select two or more windows first to start with them as references
 - After **Create** the button becomes **Update**: change the formula, references or grid and make the same window again until it is right, then **Close**
-- **Keep updated** makes the result one frame that follows the reference windows. It is marked **fx** in the list, its inputs are tinted while it is selected, and **Edit Formula…** in its context menu changes it. It stops following when it or a reference is closed, and stays as an ordinary window
-- For a formula of one window's own data, use **Processing > Calculator** in that window; with "Sync source data" the result follows its source, and **Data > View > Edit Formula…** changes the formula afterwards
+- **Live update** makes the result one frame that follows the reference windows. It is marked **fx** in the list, its inputs are tinted while it is selected, and **Edit Formula…** in its context menu changes it. It stops following when it or a reference is closed, and stays as an ordinary window
+- For a formula of one window's own data, use **Processing > Calculator** in that window; with "Live update" the result follows its source, and **Data > View > Edit Formula…** changes the formula afterwards
 - See the [Calculator and Formula Guide](../../docs/Calculator_Formula_Guide.md) for the syntax and examples
 
 ### 🔌 Plugin System

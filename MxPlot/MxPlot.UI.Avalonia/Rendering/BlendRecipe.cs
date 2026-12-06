@@ -18,6 +18,15 @@
         double Gain = 1.0,
         double Gamma = 1.0);
 
+    /// <summary>Whether one value range drives every Composite channel, or each channel has its own.</summary>
+    public enum CompositeRangeScope
+    {
+        /// <summary>A single Min/Max, applied to every channel.</summary>
+        Global,
+        /// <summary>Each channel evaluates and owns its own Min/Max.</summary>
+        ChannelWise,
+    }
+
     /// <summary>
     /// Specifies how multiple layers are blended together during composite rendering.
     /// </summary>

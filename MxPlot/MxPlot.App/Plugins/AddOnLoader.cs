@@ -1,5 +1,6 @@
 ﻿using MxPlot.Core.IO.Formats;
 using MxPlot.UI.Avalonia.AddOns;
+using MxPlot.UI.Avalonia.Features;
 using MxPlot.UI.Avalonia.Plugins;
 using System;
 using System.Collections.Generic;
@@ -11,8 +12,8 @@ namespace MxPlot.App.Plugins
     /// <summary>
     /// Loads add-ons from every root of <see cref="AddOnFolders"/>: file-format extensions named
     /// <c>MxPlot.Extensions.*.dll</c> that sit directly in a root, and every DLL in its <c>plugins</c>
-    /// folder, where a single DLL may hold any mix of file formats, MatrixPlotter plugins and
-    /// MxPlot.App plugins.
+    /// folder, where a single DLL may hold any mix of file formats, MatrixPlotter plugins and features,
+    /// and MxPlot.App plugins.
     /// </summary>
     internal static class AddOnLoader
     {
@@ -67,6 +68,7 @@ namespace MxPlot.App.Plugins
                         // Each registry takes only the types that implement its own interfaces.
                         var assembly = Assembly.LoadFrom(dll);
                         MatrixPlotterPluginRegistry.LoadFromAssembly(assembly);
+                        MatrixPlotterFeatureRegistry.LoadFromAssembly(assembly);
                         MxPlotAppPluginRegistry.LoadFromAssembly(assembly);
                         FormatRegistry.RegisterFromAssembly(assembly);
                     }

@@ -22,24 +22,23 @@ namespace MxPlot.UI.Avalonia.Views
 
         /// <param name="isMultiFrame">Whether the source data has more than one frame.</param>
         /// <param name="hasNegOrZero">Whether the current frame contains non-positive values.</param>
-        /// <param name="isLinkWindow">
-        /// Whether the owning window is itself being kept live by a Log Transform / Spatial
-        /// Filter sync — if so, "Replace data" is disabled (see <see cref="ProcessingDialogBase"/>
-        /// for why).
+        /// <param name="isReplaceBlocked">
+        /// Whether "Replace data" is disabled: the window is updated from a source window, so its content
+        /// would be overwritten again, or its host does not allow the data to be replaced.
         /// </param>
         /// <param name="src">Source data, used only to decide whether to show the materialization warning.</param>
         internal static Task<DialogAnswer<LogTransformParameters>?> ShowAsync(
-            Window owner, bool isMultiFrame, bool hasNegOrZero, bool isLinkWindow = false, IMatrixData? src = null)
+            Window owner, bool isMultiFrame, bool hasNegOrZero, bool isReplaceBlocked = false, IMatrixData? src = null)
         {
-            var dlg = new LogTransformDialog(isMultiFrame, hasNegOrZero, isLinkWindow, src);
+            var dlg = new LogTransformDialog(isMultiFrame, hasNegOrZero, isReplaceBlocked, src);
             return dlg.ShowDialog<DialogAnswer<LogTransformParameters>?>(owner);
         }
 
         // ── Construction ──────────────────────────────────────────────────────
 
-        private LogTransformDialog(bool isMultiFrame, bool hasNegOrZero, bool isLinkWindow, IMatrixData? src)
-            : base("Log Transform", width: 290, isLinkWindow: isLinkWindow, canResize: false, src: src,
-                   thisFrameOnlyDefault: isMultiFrame ? false : (bool?)null, showSyncSource: true)
+        private LogTransformDialog(bool isMultiFrame, bool hasNegOrZero, bool isReplaceBlocked, IMatrixData? src)
+            : base("Log Transform", width: 290, isReplaceBlocked: isReplaceBlocked, canResize: false, src: src,
+                   thisFrameOnlyDefault: isMultiFrame ? false : (bool?)null, showLiveUpdate: true)
         {
             // ── Base selector ─────────────────────────────────────────────────
             var baseCombo = new ComboBox

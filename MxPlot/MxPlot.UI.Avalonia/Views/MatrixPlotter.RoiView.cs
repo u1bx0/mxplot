@@ -15,19 +15,19 @@ namespace MxPlot.UI.Avalonia.Views
         // ── ROI Live View ────────────────────────────────────────────────────
         //
         // "Open ROI View" on a Rectangle/Oval overlay opens a live linked window showing just the
-        // data enclosed by that region, kept in sync via the same LinkedView machinery Log
-        // Transform sync / Spatial Filter sync / orthogonal live extracts use. Unlike those, the
+        // data enclosed by that region, kept up to date by the same FollowerLink machinery Log
+        // Transform results, Spatial Filter results and orthogonal live extracts use. Unlike those, the
         // trigger set includes the overlay's own GeometryChanged (wired in MatrixPlotter.Overlays.cs)
         // so dragging/resizing the region re-crops too, not just a source data/frame change.
         //
-        // Each recompute always swaps in a freshly cropped IMatrixData (LinkedViewCommit.UpdateView)
+        // Each recompute always swaps in a freshly cropped IMatrixData (FollowerCommit.UpdateView)
         // rather than writing in place: the crop's own shape changes whenever the region is resized
         // or slides across an edge, so there is no stable "one instance for the window's whole life"
         // to write into the way a fixed-shape live feed has.
 
-        /// <summary>Overlay → (follower window, the LinkedView keeping it cropped and in sync, the
+        /// <summary>Overlay → (follower window, the FollowerLink keeping it cropped and in sync, the
         /// host view the overlay actually lives on - Main/Bottom/Right - for badge redraws).</summary>
-        private readonly Dictionary<IAnalyzableOverlay, (MatrixPlotter Window, LinkedView Link, MxView SourceView)> _roiViewLinks = [];
+        private readonly Dictionary<IAnalyzableOverlay, (MatrixPlotter Window, FollowerLink Link, MxView SourceView)> _roiViewLinks = [];
 
         /// <summary>Toggles the "Open ROI View" state for <paramref name="evaluable"/>.</summary>
         private void OnOpenRoiViewRequested(IAnalyzableOverlay evaluable)
@@ -57,10 +57,10 @@ namespace MxPlot.UI.Avalonia.Views
             if (initial.Value.CompositeChannelAxisName is { } axisName)
                 SeedChildCompositeMode(child, initial.Value.Data, axisName);
 
-            var link = new LinkedView(
+            var link = new FollowerLink(
                 child, this,
-                (source, ct) => Task.FromResult<LinkedViewUpdate?>(ComputeRoiViewUpdate(source, bbox)),
-                LinkedViewCommit.UpdateView);
+                (source, ct) => Task.FromResult<FollowerUpdate?>(ComputeRoiViewUpdate(source, bbox)),
+                FollowerCommit.UpdateView);
 
             // Closing the follower any other way (its own titlebar, Alt+F4, ...) must still clear
             // the badge/dictionary entry - OnOpenRoiViewRequested's own toggle-off already removed
@@ -91,9 +91,9 @@ namespace MxPlot.UI.Avalonia.Views
         /// <returns>
         /// <see langword="null"/> when the region has no overlap with the data at all (nothing to
         /// show this tick - the follower keeps showing its last valid crop, same as any other
-        /// LinkedView recompute that returns null).
+        /// FollowerLink recompute that returns null).
         /// </returns>
-        private LinkedViewUpdate? ComputeRoiViewUpdate(MatrixPlotter source, BoundingBoxBase bbox)
+        private FollowerUpdate? ComputeRoiViewUpdate(MatrixPlotter source, BoundingBoxBase bbox)
         {
             // Resolve the view the overlay actually lives on - not source._currentData, which is
             // always the MAIN view's data regardless of where bbox was drawn. Without this, an ROI
@@ -145,13 +145,13 @@ namespace MxPlot.UI.Avalonia.Views
             if (compositeCube != null)
             {
                 var cropped = compositeCube.Value.Cube.Apply(new CropOperation(x, dataY, w, h));
-                return new LinkedViewUpdate(cropped, compositeCube.Value.ChannelAxisName);
+                return new FollowerUpdate(cropped, compositeCube.Value.ChannelAxisName);
             }
             else
             {
                 var single = data.Apply(new SliceAtOperation(data.ActiveIndex));
                 var cropped = single.Apply(new CropOperation(x, dataY, w, h));
-                return new LinkedViewUpdate(cropped);
+                return new FollowerUpdate(cropped);
             }
         }
 

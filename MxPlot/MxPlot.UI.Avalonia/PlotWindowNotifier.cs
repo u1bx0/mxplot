@@ -33,8 +33,10 @@ namespace MxPlot.UI.Avalonia
         /// Call this to broadcast a window creation event.
         /// Typically invoked from within <see cref="Views.MatrixPlotter"/> / <see cref="Views.ProfilePlotter"/>
         /// constructors or factory methods.
+        /// Call it before <see cref="Window.Show"/>: a dashboard sets up the window (taskbar entry, position) when
+        /// it is notified. Notifying the same window twice is harmless.
         /// </summary>
-        internal static void NotifyCreated(Window window, IMatrixData? data = null)
+        public static void NotifyCreated(Window window, IMatrixData? data = null)
             => PlotWindowCreated?.Invoke(window, data);
 
         // ── Parent-link registry ──────────────────────────────────────────────────

@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-	<!-- LinkedView and the plotter internals it drives are exercised by the headless UI tests. -->
+	<!-- FollowerLink and the plotter internals it drives are exercised by the headless UI tests. -->
 	<InternalsVisibleTo Include="Tests.MxPlot.UI.Avalonia.Headless" />
   </ItemGroup>
 

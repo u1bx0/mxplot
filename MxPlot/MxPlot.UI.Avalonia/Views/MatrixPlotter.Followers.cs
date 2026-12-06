@@ -13,17 +13,17 @@ namespace MxPlot.UI.Avalonia.Views
         // ── Live derived views ────────────────────────────────────────────────
         //
         // One source window, N follower windows, each showing a transform of whatever the source
-        // currently displays. Spatial Filter sync, Log Transform sync and the orthogonal live
+        // currently displays. Spatial Filter results, Log Transform results and the orthogonal live
         // extracts are all the same shape: subscribe to the source, recompute on every change with
         // the previous computation cancelled, push the result into the follower, and tear
-        // everything down when either window closes. LinkedView owns that shape; callers supply
+        // everything down when either window closes. FollowerLink owns that shape; callers supply
         // only the transform.
         //
         // Not to be confused with MatrixPlotterSyncGroup, which broadcasts display settings between
         // peers with no source/follower hierarchy, or with CropTool's leader/follower ROI sync.
 
         /// <summary>How a recomputed result is pushed into the follower window.</summary>
-        internal enum LinkedViewCommit
+        internal enum FollowerCommit
         {
             /// <summary>
             /// Swaps in the new data via <see cref="UpdateProjectionData"/>.
@@ -53,7 +53,7 @@ namespace MxPlot.UI.Avalonia.Views
         /// Non-<c>null</c> when <paramref name="Data"/> is a Composite channel cube, naming the
         /// axis to re-enter Composite mode on after the commit. <c>null</c> for ordinary data.
         /// </param>
-        internal readonly record struct LinkedViewUpdate(
+        internal readonly record struct FollowerUpdate(
             IMatrixData Data,
             string? CompositeChannelAxisName = null);
 
@@ -66,44 +66,45 @@ namespace MxPlot.UI.Avalonia.Views
         /// because the transform usually needs more than the data: Composite-aware callers ask it
         /// for the current channel cube, and the orthogonal extracts read the slice position off it.
         /// </remarks>
-        internal delegate Task<LinkedViewUpdate?> LinkedViewRecompute(
+        internal delegate Task<FollowerUpdate?> FollowerRecompute(
             MatrixPlotter source, CancellationToken cancellationToken);
 
         /// <summary>
         /// Keeps a follower window recomputed from a source window, and tears the link down when
         /// either closes.
         /// </summary>
-        internal sealed class LinkedView : IDisposable
+        internal sealed class FollowerLink : IDisposable
         {
             private readonly MatrixPlotter _follower;
             private readonly MatrixPlotter _source;
-            private readonly LinkedViewRecompute _recompute;
-            private readonly LinkedViewCommit _commit;
+            private readonly FollowerRecompute _recompute;
+            private readonly FollowerCommit _commit;
 
             private readonly EventHandler _refreshedHandler;
             private readonly EventHandler? _activeIndexHandler;
+            private readonly EventHandler<IMatrixData?>? _activeIndexDataHandler;
             private readonly EventHandler<IMatrixData?>? _dataReplacedHandler;
             private readonly EventHandler _valueModeHandler;
 
-            // The instance subscribed to, not source.MatrixData as it stands at teardown time: if
-            // the source swapped its data in the meantime, unsubscribing from the current instance
-            // would leave this handler attached to the discarded one.
-            private readonly IMatrixData? _subscribedData;
+            // The data instance whose ActiveIndexChanged is subscribed to. The frame is a property of
+            // the instance, so the subscription moves to each new instance the source is given, and
+            // teardown unsubscribes from this one rather than from source.MatrixData.
+            private IMatrixData? _subscribedData;
 
             private CancellationTokenSource? _cts;
             private bool _inFlight;
             private bool _disposed;
 
             /// <summary>How a recomputed result is pushed into the follower.</summary>
-            internal LinkedViewCommit Commit => _commit;
+            internal FollowerCommit Commit => _commit;
 
             /// <summary>The settings of the recompute the user can edit, or <c>null</c> when it has none.</summary>
-            internal ILinkedViewProperties? Properties { get; }
+            internal IFollowerProperties? Properties { get; }
 
             /// <param name="follower">The window being kept up to date.</param>
             /// <param name="source">The window driving it.</param>
             /// <param name="recompute">Produces the follower's new content.</param>
-            /// <param name="commit">How the result is applied; see <see cref="LinkedViewCommit"/>.</param>
+            /// <param name="commit">How the result is applied; see <see cref="FollowerCommit"/>.</param>
             /// <param name="trackActiveIndex">
             /// Whether frame-slider navigation on the source should trigger a recompute. Pass
             /// <c>false</c> for transforms pinned to a captured position, which only care about
@@ -118,25 +119,25 @@ namespace MxPlot.UI.Avalonia.Views
             /// </param>
             /// <param name="properties">
             /// The settings of <paramref name="recompute"/> the user can edit from the follower, or
-            /// <c>null</c> when there are none. See <see cref="EditLinkedViewPropertiesAsync"/>.
+            /// <c>null</c> when there are none. See <see cref="EditLiveUpdateSettingsAsync"/>.
             /// </param>
-            internal LinkedView(
+            internal FollowerLink(
                 MatrixPlotter follower,
                 MatrixPlotter source,
-                LinkedViewRecompute recompute,
-                LinkedViewCommit commit = LinkedViewCommit.UpdateView,
+                FollowerRecompute recompute,
+                FollowerCommit commit = FollowerCommit.UpdateView,
                 bool trackActiveIndex = true,
                 bool closeOnSourceDataReplaced = false,
-                ILinkedViewProperties? properties = null)
+                IFollowerProperties? properties = null)
             {
                 _follower = follower ?? throw new ArgumentNullException(nameof(follower));
                 _source = source ?? throw new ArgumentNullException(nameof(source));
                 _recompute = recompute ?? throw new ArgumentNullException(nameof(recompute));
                 _commit = commit;
 
-                source._syncFollowers.Add(follower);
+                source._followers.Add(follower);
                 Properties = properties;
-                follower._linkedView = this;
+                follower._followerLink = this;
                 follower.UpdateFreezeButtonVisibility();
                 // The follower's menu offers the settings; it may have been built before this link existed.
                 if (properties != null) follower.InvalidateMenuPanel();
@@ -144,11 +145,12 @@ namespace MxPlot.UI.Avalonia.Views
                 _refreshedHandler = (_, _) => Fire();
                 source.Refreshed += _refreshedHandler;
 
-                if (trackActiveIndex && source.MatrixData is { } md)
+                if (trackActiveIndex)
                 {
-                    _subscribedData = md;
                     _activeIndexHandler = (_, _) => Fire();
-                    md.ActiveIndexChanged += _activeIndexHandler;
+                    SubscribeActiveIndex(source.MatrixData);
+                    _activeIndexDataHandler = (_, data) => SubscribeActiveIndex(data);
+                    source.MatrixDataChanged += _activeIndexDataHandler;
                 }
 
                 if (closeOnSourceDataReplaced)
@@ -200,7 +202,7 @@ namespace MxPlot.UI.Avalonia.Views
                     return;
                 }
 
-                if (_commit == LinkedViewCommit.RefreshInPlace)
+                if (_commit == FollowerCommit.RefreshInPlace)
                 {
                     // In-place writes share one destination, so cancelling and starting over would
                     // let two recomputes interleave rows into the buffer being displayed. Coalesce
@@ -222,7 +224,7 @@ namespace MxPlot.UI.Avalonia.Views
 
             private async Task FireAsync(CancellationToken ct)
             {
-                LinkedViewUpdate? update;
+                FollowerUpdate? update;
                 try
                 {
                     update = await _recompute(_source, ct);
@@ -234,6 +236,14 @@ namespace MxPlot.UI.Avalonia.Views
                 if (_disposed || ct.IsCancellationRequested || update == null) return;
 
                 _follower.CommitLinkedUpdate(update.Value, _commit);
+            }
+
+            private void SubscribeActiveIndex(IMatrixData? data)
+            {
+                if (_activeIndexHandler == null) return;
+                if (_subscribedData != null) _subscribedData.ActiveIndexChanged -= _activeIndexHandler;
+                _subscribedData = data;
+                if (data != null) data.ActiveIndexChanged += _activeIndexHandler;
             }
 
             private void OnSourceClosed(object? sender, EventArgs e) => _follower.Close();
@@ -251,50 +261,51 @@ namespace MxPlot.UI.Avalonia.Views
 
                 _source.Refreshed -= _refreshedHandler;
                 _source.ComplexValueModeChanged -= _valueModeHandler;
-                if (_activeIndexHandler != null && _subscribedData != null)
-                    _subscribedData.ActiveIndexChanged -= _activeIndexHandler;
+                if (_activeIndexDataHandler != null)
+                    _source.MatrixDataChanged -= _activeIndexDataHandler;
+                SubscribeActiveIndex(null);
                 if (_dataReplacedHandler != null)
                     _source.MatrixDataChanged -= _dataReplacedHandler;
 
                 _source.Closed -= OnSourceClosed;
                 _follower.Closed -= OnFollowerClosed;
-                _source._syncFollowers.Remove(_follower);
+                _source._followers.Remove(_follower);
 
-                if (ReferenceEquals(_follower._linkedView, this))
-                    _follower._linkedView = null;
+                if (ReferenceEquals(_follower._followerLink, this))
+                    _follower._followerLink = null;
             }
         }
 
         // ── Follower / source bookkeeping ─────────────────────────────────────
 
         /// <summary>The link keeping this window up to date, when it is a follower.</summary>
-        private LinkedView? _linkedView;
+        private FollowerLink? _followerLink;
 
         /// <summary>
         /// Windows currently recomputed from this one. Tracked so that replacing this window's own
         /// data in place can close them: they would otherwise keep tracking a
         /// <see cref="IMatrixData"/> instance this window has already discarded.
         /// </summary>
-        private readonly List<MatrixPlotter> _syncFollowers = [];
+        private readonly List<MatrixPlotter> _followers = [];
 
         /// <summary>
-        /// Whether this window's content is being driven by a <see cref="LinkedView"/>.
+        /// Whether this window's content is being driven by a <see cref="FollowerLink"/>.
         /// Automatic, not overridable from outside: it reflects MxPlot's own Sync feature
-        /// (Log Transform / Spatial Filter sync, orthogonal live extracts) invariant, so a host
-        /// cannot accidentally re-enable "Replace data" on a genuine sync follower. Hosts that want
+        /// (Log Transform and Spatial Filter results, orthogonal live extracts) invariant, so a host
+        /// cannot accidentally re-enable "Replace data" on a genuine follower. Hosts that want
         /// the same protection for their own externally-driven windows should use
         /// <see cref="AllowDataReplace"/> instead; see <see cref="IsReplaceDataBlocked"/>, which
         /// combines both.
         /// </summary>
-        internal bool IsSyncFollower => _linkedView != null;
+        internal bool IsFollower => _followerLink != null;
 
         /// <summary>
         /// Whether this window's data is replaced by a new <see cref="IMatrixData"/> instance on every
-        /// update: a <see cref="LinkedView"/> follower committed with
-        /// <see cref="LinkedViewCommit.UpdateView"/> (Sync windows, ROI Views). A follower that is
+        /// update: a <see cref="FollowerLink"/> follower committed with
+        /// <see cref="FollowerCommit.UpdateView"/> (Live update results, ROI Views). A follower that is
         /// refreshed in place keeps its one instance.
         /// </summary>
-        private bool ReceivesNewDataInstances => _linkedView?.Commit == LinkedViewCommit.UpdateView;
+        private bool ReceivesNewDataInstances => _followerLink?.Commit == FollowerCommit.UpdateView;
 
         /// <summary>
         /// Shows the axis trackers' Freeze buttons (which open the orthogonal side views and the
@@ -323,32 +334,36 @@ namespace MxPlot.UI.Avalonia.Views
 
         /// <summary>
         /// Whether Processing dialogs should disable their "Replace data" option for this window -
-        /// either because it is a genuine <see cref="LinkedView"/> follower (<see cref="IsSyncFollower"/>),
+        /// either because it is a genuine <see cref="FollowerLink"/> follower (<see cref="IsFollower"/>),
         /// or because the host opted out via <see cref="AllowDataReplace"/>. This is what call sites
-        /// pass as the dialogs' <c>isLinkWindow</c> parameter.
+        /// pass as the dialogs' <c>isReplaceBlocked</c> parameter.
         /// </summary>
-        internal bool IsReplaceDataBlocked => IsSyncFollower || !AllowDataReplace;
+        internal bool IsReplaceDataBlocked => IsFollower || !AllowDataReplace;
 
         /// <summary>
         /// The menu text for editing what this window computes from its source, e.g. <c>Edit Formula…</c>,
         /// or <see langword="null"/> when the window is not a follower with editable settings.
         /// </summary>
-        public string? LinkedViewPropertiesLabel => _linkedView?.Properties?.MenuLabel;
+        public string? LiveUpdateSettingsLabel => _followerLink?.Properties?.MenuLabel;
 
         /// <summary>
         /// Lets the user edit what this window computes from its source (see
-        /// <see cref="LinkedViewPropertiesLabel"/>) and recomputes the window when the settings changed.
-        /// Returns whether they changed; <see langword="false"/> when the window has no such settings.
-        /// Must be called on the UI thread.
+        /// <see cref="LiveUpdateSettingsLabel"/>) in a modal dialog, and recomputes the window each time the
+        /// settings are applied. Returns whether they were applied at least once; <see langword="false"/>
+        /// when the window has no such settings. Must be called on the UI thread.
         /// </summary>
-        public async Task<bool> EditLinkedViewPropertiesAsync()
+        public async Task<bool> EditLiveUpdateSettingsAsync()
         {
-            var link = _linkedView;
+            var link = _followerLink;
             if (link?.Properties is not { } properties) return false;
-            if (!await properties.EditAsync(this)) return false;
-            _refreshMetaTabOnLinkedUpdate = true;
-            link.RequestRecompute();
-            return true;
+            bool changed = false;
+            await properties.EditAsync(this, () =>
+            {
+                changed = true;
+                _refreshMetaTabOnLinkedUpdate = true;
+                link.RequestRecompute();
+            });
+            return changed;
         }
 
         /// <summary>
@@ -362,20 +377,20 @@ namespace MxPlot.UI.Avalonia.Views
         /// Closes every window recomputed from this one, cascading down any chain. Call wherever
         /// this window's own <see cref="_currentData"/> is replaced in place.
         /// </summary>
-        internal void CloseSyncFollowers()
+        internal void CloseFollowers()
         {
-            // Snapshot: closing a follower disposes its LinkedView, which mutates this list.
-            foreach (var follower in _syncFollowers.ToList())
+            // Snapshot: closing a follower disposes its FollowerLink, which mutates this list.
+            foreach (var follower in _followers.ToList())
                 follower.Close();
         }
 
         /// <summary>
-        /// Applies a <see cref="LinkedView"/> result, restoring Composite mode afterwards when the
+        /// Applies a <see cref="FollowerLink"/> result, restoring Composite mode afterwards when the
         /// payload is a channel cube - both commit paths reset it in their own way.
         /// </summary>
-        private void CommitLinkedUpdate(in LinkedViewUpdate update, LinkedViewCommit commit)
+        private void CommitLinkedUpdate(in FollowerUpdate update, FollowerCommit commit)
         {
-            if (commit == LinkedViewCommit.RefreshInPlace)
+            if (commit == FollowerCommit.RefreshInPlace)
             {
                 // Nothing was swapped, so the ordinary redraw path is the whole commit: it renders
                 // the rewritten buffers, updates the derived panels and raises Refreshed for

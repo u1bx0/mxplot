@@ -182,6 +182,35 @@ namespace MxPlot.UI.Avalonia.Views
         }
 
         /// <summary>
+        /// The value-range scope of Composite mode, or <see langword="null"/> when the window is not in
+        /// Composite mode.
+        /// </summary>
+        public CompositeRangeScope? CompositeScope => _isCompositeMode ? _compositeScope : null;
+
+        /// <summary>
+        /// The value-range mode of each Composite channel, in the order of <see cref="CompositeRecipes"/>, or
+        /// <see langword="null"/> when the window is not in Composite mode.
+        /// </summary>
+        public IReadOnlyList<ValueRangeMode>? CompositeRangeModes
+            => _isCompositeMode
+                ? Enumerable.Range(0, _compositeRecipes.Count)
+                    .Select(i => _compositeBars != null && i < _compositeBars.Length
+                        ? _compositeBars[i].RangeMode
+                        : ValueRangeMode.Current)
+                    .ToArray()
+                : null;
+
+        /// <summary>
+        /// The name of the axis blended into one image in Composite mode, or <see langword="null"/> when the
+        /// window is not in Composite mode.
+        /// </summary>
+        public string? CompositeAxisName
+            => _isCompositeMode && _currentData != null && _compositeAxisDimIndex >= 0
+                && _compositeAxisDimIndex < _currentData.Dimensions.AxisCount
+                ? _currentData.Dimensions[_compositeAxisDimIndex].Name
+                : null;
+
+        /// <summary>
         /// Gets or sets the LUT quantization level — the number of distinct colors the lookup
         /// table is resampled to before rendering. 256 by default.
         /// </summary>
@@ -210,8 +239,8 @@ namespace MxPlot.UI.Avalonia.Views
         /// <remarks>
         /// This is a UI-only permission: it does not restrict how <see cref="MatrixData"/> can be
         /// replaced from code (e.g. <c>MainView.MatrixData = newData</c> remains unaffected), and it
-        /// is independent of <see cref="IsSyncFollower"/> (the internal state for windows kept live
-        /// by a Log Transform / Spatial Filter sync, which cannot be overridden through this
+        /// is independent of <see cref="IsFollower"/> (the internal state for windows kept live
+        /// as a Log Transform or Spatial Filter result, which cannot be overridden through this
         /// property). Intended for hosts that repurpose a <see cref="MatrixPlotter"/> as a live
         /// viewer for their own continuously-updated data (e.g. a camera preview) and want to
         /// suppress the in-app Processing menu's own "Replace data" option, which would otherwise

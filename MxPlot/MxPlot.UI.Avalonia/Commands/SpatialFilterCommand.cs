@@ -7,7 +7,7 @@ namespace MxPlot.UI.Avalonia.Commands
 {
     /// <summary>
     /// A spatial filter (Median or Gaussian). Both share everything but the kernel the dialog starts on.
-    /// The dialog offers Sync source data instead of Replace data.
+    /// The dialog offers Live update instead of Replace data.
     /// </summary>
     internal class SpatialFilterCommand : ProcessingCommand
     {

@@ -26,7 +26,7 @@ namespace MxPlot.UI.Avalonia.Commands
         bool IsCompositeMode { get; }
 
         /// <summary>
-        /// Whether "Replace data" must not be offered: the window is kept live by a sync, or the host
+        /// Whether "Replace data" must not be offered: the window is kept live from a source window, or the host
         /// application opted out.
         /// </summary>
         bool IsReplaceBlocked { get; }
@@ -92,8 +92,8 @@ namespace MxPlot.UI.Avalonia.Commands
         /// <paramref name="transform"/>. With <paramref name="properties"/>, the new window offers a menu item
         /// that edits them and is recomputed after a change.
         /// </summary>
-        void ShowSyncedResult(IMatrixData result, string title, string? compositeAxisName, bool copyDisplayState,
-            Func<SyncInput, CancellationToken, SyncOutput> transform, ILinkedViewProperties? properties = null);
+        void ShowLiveResult(IMatrixData result, string title, string? compositeAxisName, bool copyDisplayState,
+            Func<LiveInput, CancellationToken, LiveOutput> transform, IFollowerProperties? properties = null);
     }
 
     /// <summary>What a live result window recomputes from.</summary>
@@ -101,11 +101,11 @@ namespace MxPlot.UI.Avalonia.Commands
     /// <param name="Operand">The part of it to operate on: the current frame, or the channel cube in Composite mode.</param>
     /// <param name="CompositeAxisName">The channel axis when <paramref name="Operand"/> is a channel cube; otherwise <see langword="null"/>.</param>
     /// <param name="ValueMode">The value mode the source window shows its data in at the time of the recompute.</param>
-    internal readonly record struct SyncInput(IMatrixData Source, IMatrixData Operand, string? CompositeAxisName,
+    internal readonly record struct LiveInput(IMatrixData Source, IMatrixData Operand, string? CompositeAxisName,
         int ValueMode = 0);
 
     /// <summary>A recomputed result.</summary>
     /// <param name="Data">The new data.</param>
     /// <param name="CompositeAxisName">The axis the result window should composite on, or <see langword="null"/>.</param>
-    internal readonly record struct SyncOutput(IMatrixData Data, string? CompositeAxisName);
+    internal readonly record struct LiveOutput(IMatrixData Data, string? CompositeAxisName);
 }

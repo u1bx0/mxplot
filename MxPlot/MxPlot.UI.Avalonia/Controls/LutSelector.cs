@@ -76,8 +76,23 @@ namespace MxPlot.UI.Avalonia.Controls
             set => _lutLabel.Text = value;
         }
 
+        /// <summary>
+        /// Whether the label before the ComboBox is shown. Without it the control has no horizontal margin, so
+        /// that the ComboBox starts at its left edge. <see langword="true"/> by default.
+        /// </summary>
+        public bool IsLabelVisible
+        {
+            get => _lutLabel.IsVisible;
+            set
+            {
+                _lutLabel.IsVisible = value;
+                if (_lutLabel.Parent is Control panel)
+                    panel.Margin = value ? new Thickness(6, 2) : new Thickness(0, 2);
+            }
+        }
+
         /// <summary>The colorbar bitmap of the currently selected LUT, as shown in the closed ComboBox.</summary>
-        internal IImage? SelectedPreview => (_comboBox.SelectedItem as LutItem)?.Preview;
+        public IImage? SelectedPreview => (_comboBox.SelectedItem as LutItem)?.Preview;
 
         /// <summary>A <see cref="WindowIcon"/> representing the currently selected LUT gradient.</summary>
         public WindowIcon? SelectedIcon => (_comboBox.SelectedItem as LutItem)?.Icon;

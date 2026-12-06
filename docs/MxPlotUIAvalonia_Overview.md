@@ -169,12 +169,13 @@ for the full API and the thread-affinity contract shared with `MxPlotHostApplica
 
 ## Plugin / Tool Model
 
-There are three distinct extension points, for three different jobs:
+There are four distinct extension points, for four different jobs:
 
 | Interface | Job | Menu location |
 |---|---|---|
 | `IPlotterTool` | Interactive on-canvas tool (crop, measure, annotate) that stays active on its window until it completes or is cancelled | Processing menu (e.g. Crop) |
-| `IMatrixPlotterPlugin` | One-shot command against the current data/context | "Plugins" tab |
+| `IMatrixPlotterPlugin` | Own processing of the data the window holds, through a context | "Plugins" tab |
+| `IMatrixPlotterFeature` | Enhancement that starts from the window, including UI (e.g. another viewer) | Data tab, View group |
 | `IRenderExportPlugin` | Export the rendered view (not raw data) to a file | "Export as…" submenu |
 
 ### `IPlotterTool`
@@ -212,8 +213,8 @@ public interface IMatrixPlotterContext
     TopLevel? Owner { get; }
     string Title { get; }                  // title of the host window
     IPlotWindowService WindowService { get; }
-    IDisposable ShowSyncedMatrixPlotter(IMatrixData initial, string title,
-        Func<PlotSyncInput, CancellationToken, IMatrixData?> transform);
+    IDisposable ShowLiveMatrixPlotter(IMatrixData initial, string title,
+        Func<PlotLiveInput, CancellationToken, IMatrixData?> transform);
     int ActiveFrameIndex { get; }
     LookupTable? CurrentLut { get; }
     bool IsLutInverted { get; }
@@ -229,10 +230,10 @@ the plotter's current (or an overridden) LUT and value range, returning a caller
 `WriteableBitmap` at the data's native resolution. Looping it over every frame index produces the
 sequence needed for video/GIF export.
 
-`ShowSyncedMatrixPlotter` opens a window that follows the host: it first shows `initial`, and is then
+`ShowLiveMatrixPlotter` opens a window that follows the host: it first shows `initial`, and is then
 recomputed by `transform` (on a background thread, with a cancellation token) whenever the host's active
 frame changes or its data is refreshed. The window closes together with the host, and disposing the returned
-handle closes it earlier. `PlotSyncInput` carries the displayed `Frame` and the host's complete `Source`;
+handle closes it earlier. `PlotLiveInput` carries the displayed `Frame` and the host's complete `Source`;
 both are read-only. Call it on the UI thread.
 
 ### `IMatrixPlotterPlugin`
@@ -256,6 +257,12 @@ Implement `IRenderExportPlugin` to add an entry to every window's "Export as…"
 *rendered* view — LUT and overlays already applied — as BGRA32 frames via `IRenderHost.RenderFrameAsync`.
 Used by `MxPlot.UI.Avalonia.Video` for AVI/MP4 export; see the interface's own XML doc for the
 full `ExportAsync` contract (progress reporting, cancellation, `RequiresStack`).
+
+### `IMatrixPlotterFeature`
+
+Implement `IMatrixPlotterFeature` to enhance the window itself, for example with another kind of viewer. The
+feature receives the `MatrixPlotter` and is registered in `MatrixPlotterFeatureRegistry`. See the
+[Extension Development Guide](./MxPlot_Extensions_Guide.md#5-matrixplotter-feature-imatrixplotterfeature).
 
 ### `MatrixPlotterPluginRegistry`
 
@@ -286,7 +293,7 @@ MxPlot.UI.Avalonia
 
 ### Method 1: External `.mlut` Files (Automatic Loading)
 
-Place `.mlut` files in the `LUTs/` folder of an add-on root. The roots are the same ones used for plugins and file-format extensions (see `AddOnFolders` and [Extensions Guide § Deployment Summary](./MxPlot_Extensions_Guide.md#8-deployment-summary)):
+Place `.mlut` files in the `LUTs/` folder of an add-on root. The roots are the same ones used for plugins and file-format extensions (see `AddOnFolders` and [Extensions Guide § Deployment Summary](./MxPlot_Extensions_Guide.md#9-deployment-summary)):
 
 | Root | Where |
 |---|---|

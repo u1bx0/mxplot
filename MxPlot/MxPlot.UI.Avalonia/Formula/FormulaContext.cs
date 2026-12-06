@@ -1,6 +1,7 @@
 ﻿using MxPlot.Core;
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace MxPlot.UI.Avalonia.Formula
 {
@@ -108,6 +109,7 @@ namespace MxPlot.UI.Avalonia.Formula
         private readonly IMatrixData _data;
         private readonly FormulaStats _stats;
         private readonly int _mode;
+        private readonly MatrixData<Complex>? _complexData;
         private readonly int _xCount;
         private readonly int _yCount;
         private readonly int _frameCount;
@@ -130,6 +132,7 @@ namespace MxPlot.UI.Avalonia.Formula
             _data = data;
             _stats = stats ?? new FormulaStats(data, valueMode);
             _mode = _stats.ValueMode;
+            _complexData = data as MatrixData<Complex>;
             _xCount = data.XCount;
             _yCount = data.YCount;
             _frameCount = data.FrameCount;
@@ -182,7 +185,19 @@ namespace MxPlot.UI.Avalonia.Formula
         /// <summary>The interpolated value at a physical position in <paramref name="frame"/>.</summary>
         public double AtPosition(double x, double y, double frame) => ReadPhysical(x, y, ToFrame(frame));
 
-        /// <summary>The largest value of <see cref="Frame"/>.</summary>
+        /// <summary>The complex value at pixel (<paramref name="ix"/>, <paramref name="iy"/>) of <see cref="Frame"/>.</summary>
+        public Complex ComplexAt(double ix, double iy) => ReadComplex(ix, iy, Frame);
+
+        /// <summary>The complex value at pixel (<paramref name="ix"/>, <paramref name="iy"/>) of <paramref name="frame"/>.</summary>
+        public Complex ComplexAt(double ix, double iy, double frame) => ReadComplex(ix, iy, ToFrame(frame));
+
+        /// <summary>The complex value at a physical position in <see cref="Frame"/>, with the real and the imaginary part each interpolated bilinearly.</summary>
+        public Complex ComplexAtPosition(double x, double y) => ReadPhysicalComplex(x, y, Frame);
+
+        /// <summary>The interpolated complex value at a physical position in <paramref name="frame"/>.</summary>
+        public Complex ComplexAtPosition(double x, double y, double frame) => ReadPhysicalComplex(x, y, ToFrame(frame));
+
+        /// <summary>The largest value of <see cref="Frame"/>; of its magnitude, for complex data.</summary>
         public double Max() => RangeOf(Frame).Max;
 
         /// <summary>The largest value of <paramref name="frame"/>; NaN when there is no such frame.</summary>
@@ -219,6 +234,35 @@ namespace MxPlot.UI.Avalonia.Formula
             if (!(ix >= -0.5 && ix < _xCount - 0.5 && iy >= -0.5 && iy < _yCount - 0.5)) return double.NaN;
             if ((uint)frame >= (uint)_frameCount) return double.NaN;
             return _data.GetValueAt((int)Math.Round(ix), (int)Math.Round(iy), frame, _mode);
+        }
+
+        private static readonly Complex Missing = new(double.NaN, double.NaN);
+
+        private Complex ReadComplex(double ix, double iy, int frame)
+        {
+            if (!(ix >= -0.5 && ix < _xCount - 0.5 && iy >= -0.5 && iy < _yCount - 0.5)) return Missing;
+            if ((uint)frame >= (uint)_frameCount) return Missing;
+            int px = (int)Math.Round(ix);
+            int py = (int)Math.Round(iy);
+            // Data that is not complex reads as a number in the mode its stats use: a real value with no imaginary part.
+            return _complexData != null
+                ? _complexData.GetArray(frame)[py * _xCount + px]
+                : new Complex(_data.GetValueAt(px, py, frame, _mode), 0.0);
+        }
+
+        private Complex ReadPhysicalComplex(double x, double y, int frame)
+        {
+            if (_complexData == null) return new Complex(ReadPhysical(x, y, frame), 0.0);
+
+            double fx = _xStep != 0.0 ? (x - _xMin) / _xStep : 0.0;
+            double fy = _yStep != 0.0 ? (y - _yMin) / _yStep : 0.0;
+            if (_xStep == 0.0 || _yStep == 0.0) return ReadComplex(fx, fy, frame);
+
+            if (!(fx >= -0.5 && fx <= _xCount - 0.5 && fy >= -0.5 && fy <= _yCount - 0.5)) return Missing;
+            if ((uint)frame >= (uint)_frameCount) return Missing;
+            double re = _data.GetValueAsDouble(x, y, frame, interpolate: true, (int)ComplexValueMode.Real);
+            double im = _data.GetValueAsDouble(x, y, frame, interpolate: true, (int)ComplexValueMode.Imaginary);
+            return new Complex(re, im);
         }
 
         private double ReadPhysical(double x, double y, int frame)

@@ -304,6 +304,17 @@ namespace MxPlot.UI.Avalonia.Overlays
             if (!isCapturing) _ghostObject?.Draw(mxG);
         }
 
+        /// <summary>
+        /// Draws the overlays as they are exported, into an image scaled by <paramref name="viewport"/>: no selection
+        /// handles, no object being created, and nothing when <see cref="OverlaysVisible"/> is <see langword="false"/>.
+        /// </summary>
+        public void DrawForExport(DrawingContext ctx, AvaloniaViewport viewport)
+        {
+            BeginCapture(_overlaysVisible);
+            try { DrawWithViewport(ctx, viewport); }
+            finally { EndCapture(); }
+        }
+
         // ── Context menu
 
         /// <summary>

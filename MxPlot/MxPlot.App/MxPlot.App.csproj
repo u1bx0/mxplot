@@ -62,4 +62,29 @@
 		<ProjectReference Include="..\MxPlot.UI.Avalonia\MxPlot.UI.Avalonia.csproj" />
 		<ProjectReference Include="..\MxPlot.UI.Avalonia.Video\MxPlot.UI.Avalonia.Video.csproj" />
 	</ItemGroup>
+
+	<!-- Only the symbols of the application, MxPlot.Core and MxPlot.UI.Avalonia are published, so that a stack trace
+	     has line numbers there. The symbols of the other libraries (the one of the native Skia library alone is
+	     about 80 MB) and the XML documentation files of the API are left out. -->
+	<Target Name="LeaveOutLibrarySymbolsAndDocs" AfterTargets="ComputeResolvedFilesToPublishList">
+		<PropertyGroup>
+			<KeptSymbols>;MxPlot;MxPlot.Core;MxPlot.UI.Avalonia;</KeptSymbols>
+		</PropertyGroup>
+		<ItemGroup>
+			<ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+			                       Condition="('%(Extension)' == '.pdb' And !$(KeptSymbols.Contains(';%(Filename);'))) Or '%(Extension)' == '.xml'" />
+		</ItemGroup>
+	</Target>
+
+	<!-- A single-file publish bundles the managed DLLs into the exe. The file-format extensions stay as files
+	     next to it: FormatRegistry finds them by scanning for MxPlot.Extensions.*.dll in the application folder. -->
+	<Target Name="KeepFormatExtensionsOutsideTheBundle" AfterTargets="ComputeResolvedFilesToPublishList"
+	        Condition="'$(PublishSingleFile)' == 'true'">
+		<ItemGroup>
+			<ResolvedFileToPublish Update="@(ResolvedFileToPublish)"
+			                       Condition="$([System.String]::new('%(Filename)').StartsWith('MxPlot.Extensions.')) And '%(Extension)' == '.dll'">
+				<ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+			</ResolvedFileToPublish>
+		</ItemGroup>
+	</Target>
 </Project>

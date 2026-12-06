@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using MxPlot.Core;
 using MxPlot.UI.Avalonia.Commands;
 using MxPlot.UI.Avalonia.Formula;
@@ -14,6 +15,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -24,10 +26,14 @@ namespace MxPlot.UI.Avalonia.Views
     /// defines; with references (<c>m1</c>, <c>m2</c>, ...) the formula can read their data, for example
     /// <c>m1 - m2</c>. Create makes the result, double data in a new, independent window, and the dialog stays
     /// open for that one result: Create becomes Update, which makes the same window again from the formula,
-    /// references and grid as they now are. A result made with "Keep updated" is a <see cref="LiveCalculation"/>,
-    /// one frame that follows the reference windows; while the dialog is open, Update can make the result follow
-    /// or stop following. Such a result is loaded into a dialog again with <see cref="EditLive"/>, where it keeps
-    /// following.
+    /// references and grid as they now are. A result made with "Live update" is a <see cref="LiveCalculation"/>,
+    /// one frame that follows the reference windows; while the dialog is open, the references can still be changed
+    /// and Update can make the result follow or stop following.
+    /// <para>
+    /// A result that follows its references is loaded into a dialog again with <see cref="EditLive"/>. That dialog
+    /// changes the formula (and the title) only: the references, the grid and "Live update" are fixed, and it
+    /// closes when the result stops following.
+    /// </para>
     /// </summary>
     /// <remarks>
     /// The dialog does not look for windows itself: the host passes the windows that may be referenced,
@@ -92,11 +98,12 @@ namespace MxPlot.UI.Avalonia.Views
             TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(0, 0, 8, 0),
         };
-        private readonly ProgressBar _progressBar = new() { Height = 4, MinHeight = 0, IsVisible = false, Margin = new Thickness(0, 0, 0, 3) };
+        // Hidden by opacity, not by visibility: it keeps its row, so the box above does not change height while a calculation runs.
+        private readonly ProgressBar _progressBar = new() { Height = 4, MinHeight = 0, Opacity = 0, Margin = new Thickness(0, 0, 0, 3) };
         private readonly Button _createBtn = new() { Content = "Create", FontSize = 11, Width = 70 };
         private readonly Button _closeBtn = new() { Content = "Close", FontSize = 11, Width = 70 };
         private readonly Button _updateBtn = new() { Content = "Update", FontSize = 11, Width = 70, IsVisible = false };
-        private readonly CheckBox _keepCheck;
+        private readonly CheckBox _liveUpdateCheck;
 
         // The window Create opened last, which Update computes into; null once it is closed.
         private MatrixPlotter? _lastResult;
@@ -111,10 +118,15 @@ namespace MxPlot.UI.Avalonia.Views
         /// </summary>
         public bool HasResult => _lastResult != null;
 
-        // Whether "Keep updated" cannot be changed: the dialog was given a result that follows its references (EditLive).
-        private bool _keepFixed;
+        // Whether the dialog was given a result that follows its references (EditLive): only the formula and the title
+        // can be changed, and the result keeps following.
+        private bool _editing;
 
-        /// <summary>Raised when a result starts being kept up to date, by Create or Update with "Keep updated".</summary>
+        private Button _addRefBtn = null!;
+
+        private const string FixedWhileEditing = "Fixed for a result that follows its references. Create new data to change it.";
+
+        /// <summary>Raised when a result starts being kept up to date, by Create or Update with "Live update".</summary>
         public event Action<LiveCalculation>? LiveCalculationStarted;
 
         /// <summary>Opens the dialog.</summary>
@@ -148,11 +160,13 @@ namespace MxPlot.UI.Avalonia.Views
         /// <summary>
         /// Replaces the reference windows with <paramref name="references"/>, as <c>m1</c>, <c>m2</c>, ... in
         /// this order. A formula the user has edited is kept; an untouched one becomes the default for
-        /// the new number of references.
+        /// the new number of references. Does nothing in a dialog opened with <see cref="EditLive"/>, whose
+        /// references are fixed.
         /// </summary>
         public void SetReferences(IEnumerable<MatrixPlotter> references)
         {
             ArgumentNullException.ThrowIfNull(references);
+            if (_editing) return;
             foreach (var r in _refs) r.Source.Closed -= r.ClosedHandler;
             _refs.Clear();
             foreach (var plotter in references) AddReferenceCore(plotter);
@@ -165,9 +179,10 @@ namespace MxPlot.UI.Avalonia.Views
 
             Title = "Create Data";
             Width = 600;
-            Height = 480;
             MinWidth = 520;
-            MinHeight = 420;
+            // The window starts as tall as its content, with the formula box at its least height (see OnOpened).
+            SizeToContent = SizeToContent.Height;
+            Opened += OnOpened;
             CanResize = true;
             ShowInTaskbar = false;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -220,15 +235,16 @@ namespace MxPlot.UI.Avalonia.Views
                 UpdateNames();
             };
 
-            _keepCheck = ControlFactory.MakeCheckBox("Keep updated");
-            _keepCheck.IsCheckedChanged += (_, _) =>
+            _liveUpdateCheck = ControlFactory.MakeCheckBox("Live update");
+            _liveUpdateCheck.IsCheckedChanged += (_, _) =>
             {
                 ApplyOutputGrid();
                 UpdateNames();
                 UpdateUpdateButton();
             };
 
-            _formula = new FormulaInput("", CheckFormula, history: FormulaHistory.CreateData);
+            // The box takes the height the window has left over: resizing the window changes the box.
+            _formula = new FormulaInput("", CheckFormula, history: FormulaHistory.CreateData, resizable: false);
             _formula.Changed += UpdateStatusVisibility;
 
             _cheatSheet = new TextBlock
@@ -253,6 +269,7 @@ namespace MxPlot.UI.Avalonia.Views
             {
                 _cts?.Cancel();
                 foreach (var r in _refs) r.Source.Closed -= r.ClosedHandler;
+                _refs.Clear();
                 TrackResult(null);
             };
 
@@ -268,11 +285,20 @@ namespace MxPlot.UI.Avalonia.Views
         private Control BuildLayout()
         {
             var root = new Grid { Margin = new Thickness(10, 8, 10, 8) };
-            // name | references | add-window | output grid | scale (stretches) | formula label | formula | cheat sheet | footer
-            root.RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto,Auto,Auto,Auto");
+            // name | references | add-window | output grid | scale | formula label | formula (stretches) | cheat sheet | footer
+            // The formula row is measured as Auto until the window has opened, so that the window starts as tall as
+            // its content: measured to fit, a stretching row would take all the height there is (see OnOpened).
+            root.RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto");
+            _formulaRow = root.RowDefinitions[6];
 
             int r = 0;
-            void AddAt(Control c) { Grid.SetRow(c, r++); root.Children.Add(c); }
+            void AddAt(Control c)
+            {
+                Grid.SetRow(c, r++);
+                root.Children.Add(c);
+                // Every row but the formula has the height of its content; when that changes, the window follows.
+                if (c != _formula.View) c.SizeChanged += OnContentRowResized;
+            }
 
             var nameSection = new Grid
             {
@@ -292,7 +318,7 @@ namespace MxPlot.UI.Avalonia.Views
             refSection.Children.Add(_refListPanel);
             AddAt(refSection);
 
-            var addBtn = SmallButton("+ Add Window…");
+            var addBtn = _addRefBtn = SmallButton("+ Add Window…");
             addBtn.Margin = new Thickness(ContentIndent, 2, 0, 0);
             addBtn.HorizontalAlignment = HorizontalAlignment.Left;
             addBtn.Click += (_, _) => ShowWindowChooser(addBtn);
@@ -314,6 +340,8 @@ namespace MxPlot.UI.Avalonia.Views
             var scaleScroll = new ScrollViewer
             {
                 Content = _scaleGrid,
+                // The table is as tall as its axes, up to X, Y and six more; beyond that it scrolls.
+                MaxHeight = ScaleTableMaxHeight,
                 VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             };
@@ -361,18 +389,15 @@ namespace MxPlot.UI.Avalonia.Views
             AddAt(_formula.View);
             AddAt(_cheatSheet);
 
-            // The hint is dropped first when the window is short, so the rows above never overlap it.
-            SizeChanged += (_, e) => _cheatSheet.IsVisible = e.NewSize.Height >= 440;
-
             var bottom = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
             bottom.Children.Add(ControlFactory.MakeSep(new Thickness(0, 0, 0, 3)));
             bottom.Children.Add(_progressBar);
             // The formula error and the status share the left end of the button row, so neither adds a row.
             var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
-            _keepCheck.Margin = new Thickness(8, 0, 14, -7);
-            _keepCheck.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(_keepCheck, 1);
-            footer.Children.Add(_keepCheck);
+            _liveUpdateCheck.Margin = new Thickness(8, 0, 14, -7);
+            _liveUpdateCheck.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(_liveUpdateCheck, 1);
+            footer.Children.Add(_liveUpdateCheck);
             var messages = new Panel();
             _formula.ErrorText.VerticalAlignment = VerticalAlignment.Center;
             _formula.ErrorText.Margin = new Thickness(0, 0, 8, 0);
@@ -394,6 +419,44 @@ namespace MxPlot.UI.Avalonia.Views
             Grid.SetColumn(_guide.View, 1);
             layout.Children.Add(_guide.View);
             return layout;
+        }
+
+        // 26 for the header row, 5 for the line under it, and 26 for each of eight axes (X, Y and six more), with a little to spare.
+        private const double ScaleTableMaxHeight = 26 + 5 + 8 * 26 + 5;
+
+        private bool _followsContent;
+        private RowDefinition? _formulaRow;
+
+        // The window starts as tall as its content with the formula box at its least height, which is also the
+        // least height the window can have. From then on its height is its own: the box takes what the window has
+        // left over, and a change in the height of any other row passes to the window, so that the box keeps its height.
+        private void OnOpened(object? sender, EventArgs e)
+        {
+            // What the content asks for, with the formula row still at its content height; not the size the platform
+            // gave the window, which need not follow SizeToContent.
+            double content = (Content as Control)?.DesiredSize.Height ?? 0;
+            if (content <= 0)
+            {
+                Dispatcher.UIThread.Post(() => OnOpened(sender, e), DispatcherPriority.Loaded);
+                return;
+            }
+            if (_formulaRow != null) _formulaRow.Height = GridLength.Star;
+            SizeToContent = SizeToContent.Manual;
+            Height = content;
+            MinHeight = content;
+            _followsContent = true;
+        }
+
+        private void OnContentRowResized(object? sender, SizeChangedEventArgs e)
+        {
+            // The first measure of a row is not a change, and a window that is maximized has no height of its own to give.
+            if (!_followsContent || !e.HeightChanged || e.PreviousSize.Height <= 0 || WindowState != WindowState.Normal) return;
+
+            double change = e.NewSize.Height - e.PreviousSize.Height;
+            // The window cannot be set below its least height, so the least height moves first when it shrinks.
+            if (change < 0) MinHeight += change;
+            Height += change;
+            if (change > 0) MinHeight += change;
         }
 
         private static Button SmallButton(string text) => new() { Content = text, FontSize = 11, MinHeight = 0, Padding = new Thickness(8, 3) };
@@ -523,17 +586,17 @@ namespace MxPlot.UI.Avalonia.Views
         /// then not used. It is the choice in the dialog, except for a result loaded with <see cref="EditLive"/>, which
         /// keeps following.
         /// </summary>
-        internal bool KeepUpdated
+        internal bool LiveUpdate
         {
-            get => _lastResult != null && _keepFixed ? _lastLive != null : _keepCheck.IsChecked == true && _keepCheck.IsEnabled;
+            get => _editing || (_liveUpdateCheck.IsChecked == true && _liveUpdateCheck.IsEnabled);
             set
             {
-                if (!(_lastResult != null && _keepFixed)) _keepCheck.IsChecked = value;
+                if (!_editing) _liveUpdateCheck.IsChecked = value;
             }
         }
 
         /// <summary>The axes the result has: none while it is kept up to date.</summary>
-        private IReadOnlyList<ExtraAxisRow> ActiveAxes => KeepUpdated ? Array.Empty<ExtraAxisRow>() : _extraAxes;
+        private IReadOnlyList<ExtraAxisRow> ActiveAxes => LiveUpdate ? Array.Empty<ExtraAxisRow>() : _extraAxes;
 
         private void AddAxis(AxisKind kind)
         {
@@ -564,7 +627,7 @@ namespace MxPlot.UI.Avalonia.Views
 
         private void UpdateAddAxisButtons()
         {
-            bool editable = IsGridEditable && !KeepUpdated;
+            bool editable = IsGridEditable && !LiveUpdate;
             _addZBtn.IsEnabled = editable && !_extraAxes.Any(a => a.Kind == AxisKind.Z);
             _addChannelBtn.IsEnabled = editable && !_extraAxes.Any(a => a.Kind == AxisKind.Channel);
             _addTimeBtn.IsEnabled = editable && !_extraAxes.Any(a => a.Kind == AxisKind.Time);
@@ -622,7 +685,16 @@ namespace MxPlot.UI.Avalonia.Views
 
         private void RemoveReference(Reference entry)
         {
-            if (!_refs.Remove(entry)) return;
+            if (!_refs.Contains(entry)) return;
+
+            // While editing, a reference goes away only when its window closes, which ends what is being edited.
+            if (_editing)
+            {
+                Close();
+                return;
+            }
+
+            _refs.Remove(entry);
             entry.Source.Closed -= entry.ClosedHandler;
             for (int i = 0; i < _refs.Count; i++) _refs[i].Alias = $"m{i + 1}";
             RefreshAll();
@@ -643,6 +715,7 @@ namespace MxPlot.UI.Avalonia.Views
                 row.Children.Add(new TextBlock { Text = TitleOf(entry.Source), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
                 var removeBtn = new Button { Content = "✕", FontSize = 10, Width = 20, Height = 18, MinHeight = 0, Padding = new Thickness(0) };
                 removeBtn.Click += (_, _) => RemoveReference(entry);
+                LockWhileEditing(removeBtn);
                 row.Children.Add(removeBtn);
                 _refListPanel.Children.Add(row);
             }
@@ -665,24 +738,22 @@ namespace MxPlot.UI.Avalonia.Views
         private void UpdateKeepAvailability()
         {
             bool hasReferences = _refs.Count > 0;
-            if (_lastResult != null && _keepFixed)
+            if (_editing)
             {
                 // A result loaded for editing keeps following its references.
-                _keepCheck.IsEnabled = false;
-                _keepCheck.IsChecked = _lastLive != null;
-                ToolTip.SetTip(_keepCheck, _lastLive != null
-                    ? "This result follows its references."
-                    : "This result no longer follows its references.");
+                _liveUpdateCheck.IsEnabled = false;
+                _liveUpdateCheck.IsChecked = true;
+                ToolTip.SetTip(_liveUpdateCheck, "This result follows its references.");
             }
             else
             {
-                _keepCheck.IsEnabled = hasReferences;
-                if (!hasReferences && _keepCheck.IsChecked == true) _keepCheck.IsChecked = false;
-                ToolTip.SetTip(_keepCheck, hasReferences
+                _liveUpdateCheck.IsEnabled = hasReferences;
+                if (!hasReferences && _liveUpdateCheck.IsChecked == true) _liveUpdateCheck.IsChecked = false;
+                ToolTip.SetTip(_liveUpdateCheck, hasReferences
                     ? "Recompute whenever a reference changes. One frame."
                     : "Needs a reference window.");
             }
-            ToolTip.SetShowOnDisabled(_keepCheck, true);
+            ToolTip.SetShowOnDisabled(_liveUpdateCheck, true);
         }
 
         /// <summary>
@@ -700,21 +771,27 @@ namespace MxPlot.UI.Avalonia.Views
             UpdateUpdateButton();
         }
 
+        /// <summary>Disables <paramref name="control"/> in a dialog opened with <see cref="EditLive"/>.</summary>
+        private void LockWhileEditing(Control control)
+        {
+            if (!_editing) return;
+            control.IsEnabled = false;
+            ToolTip.SetTip(control, FixedWhileEditing);
+            ToolTip.SetShowOnDisabled(control, true);
+        }
+
         /// <summary>
         /// Update cannot keep the last result up to date from a window that depends on that result, or from the result
         /// itself; the reason is in the tooltip.
         /// </summary>
         private void UpdateUpdateButton()
         {
-            bool cycle = KeepUpdated && _lastResult != null
+            bool cycle = LiveUpdate && _lastResult != null
                 && LiveCalculation.WouldCycle(_lastResult, _refs.Select(r => r.Source));
-            bool noReference = _lastLive != null && _refs.Count == 0;
-            _updateBtn.IsEnabled = !cycle && !noReference && _cts == null;
+            _updateBtn.IsEnabled = !cycle && _cts == null;
             ToolTip.SetTip(_updateBtn, cycle
                 ? "A reference depends on this result."
-                : noReference
-                    ? "Needs a reference window."
-                    : "Make this result again from the formula and references as they are");
+                : "Make this result again from the formula and references as they are");
             ToolTip.SetShowOnDisabled(_updateBtn, true);
         }
 
@@ -722,6 +799,11 @@ namespace MxPlot.UI.Avalonia.Views
         {
             _outputGridCombo.IsEnabled = _refs.Count > 0 && _customSizeCheck.IsChecked != true;
             _customSizeCheck.IsEnabled = _refs.Count > 0;
+            LockWhileEditing(_outputGridCombo);
+            LockWhileEditing(_customSizeCheck);
+            _addRefBtn.IsEnabled = true;
+            ToolTip.SetTip(_addRefBtn, null);
+            LockWhileEditing(_addRefBtn);
         }
 
         /// <summary>
@@ -731,11 +813,19 @@ namespace MxPlot.UI.Avalonia.Views
         /// </summary>
         private void ApplyOutputGrid()
         {
+            // The grid of a result being edited is its own, shown as it is.
+            if (_editing)
+            {
+                _xRow.SetReadOnly(true);
+                _yRow.SetReadOnly(true);
+                return;
+            }
+
             if (IsGridEditable)
             {
                 _xRow.SetReadOnly(false);
                 _yRow.SetReadOnly(false);
-                foreach (var a in _extraAxes) a.SetReadOnly(KeepUpdated);
+                foreach (var a in _extraAxes) a.SetReadOnly(LiveUpdate);
                 return;
             }
 
@@ -847,7 +937,12 @@ namespace MxPlot.UI.Avalonia.Views
         }
 
         private FormulaException? CheckFormula(string text)
-            => CompiledFormula.Check(text, VariableNames(), _refs.Select(r => r.Alias).ToArray(), ReferenceAxisNames());
+            => CompiledFormula.Check(text, VariableNames(), _refs.Select(r => r.Alias).ToArray(), ReferenceAxisNames(),
+                ComplexReferences());
+
+        /// <summary>For each reference, whether its data is complex, which a formula reads as a complex value.</summary>
+        private bool[] ComplexReferences()
+            => _refs.Select(r => r.Source.MatrixData is { } data && data.ElementType.Type == typeof(Complex)).ToArray();
 
         /// <summary>For each reference, the names of the axes of its data, which a formula can name: <c>m1[ix, iy, iz:2]</c>.</summary>
         private string[][] ReferenceAxisNames()
@@ -889,6 +984,9 @@ namespace MxPlot.UI.Avalonia.Views
         /// <summary>Whether Update is offered: a window created from this dialog is still open.</summary>
         internal bool CanUpdate => _lastResult != null;
 
+        /// <summary>Whether the Update button can be pressed.</summary>
+        internal bool IsUpdateEnabled => _updateBtn.IsEnabled;
+
         /// <summary>Computes the result and opens it in a new window; what the Create button does.</summary>
         internal Task CreateAsync() => RunAsync(target: null);
 
@@ -898,8 +996,7 @@ namespace MxPlot.UI.Avalonia.Views
         /// </summary>
         internal Task UpdateAsync()
             => _lastResult is { } target
-                && !(KeepUpdated && LiveCalculation.WouldCycle(target, _refs.Select(r => r.Source)))
-                && !(_lastLive != null && _refs.Count == 0)
+                && !(LiveUpdate && LiveCalculation.WouldCycle(target, _refs.Select(r => r.Source)))
                 ? RunAsync(target)
                 : Task.CompletedTask;
 
@@ -915,25 +1012,32 @@ namespace MxPlot.UI.Avalonia.Views
             if (_lastResult != null && _lastResultClosed != null) _lastResult.Closed -= _lastResultClosed;
             _lastResult = plotter;
             _lastResultClosed = null;
-            if (plotter == null) _keepFixed = false;
+            if (plotter == null) _editing = false;
             if (plotter != null)
             {
-                _lastResultClosed = (_, _) => TrackResult(null);
+                _lastResultClosed = (_, _) =>
+                {
+                    // A dialog editing this result has nothing left to edit.
+                    if (_editing) Close();
+                    else TrackResult(null);
+                };
                 plotter.Closed += _lastResultClosed;
             }
             UpdateButtons();
         }
 
         /// <summary>
-        /// Loads a result that is kept up to date into the dialog, so that Update can change its formula or its
-        /// references: they become the dialog's references and formula, and the result the window Update makes
-        /// again. It keeps following, as it was made.
+        /// Loads a result that is kept up to date into the dialog, so that Update can change its formula: its
+        /// references and formula become the dialog's, and the result the window Update makes again. The references
+        /// and the grid are fixed, and the result keeps following. The dialog closes when the result stops following,
+        /// for example because it or a reference is closed.
         /// </summary>
         public void EditLive(LiveCalculation calc)
         {
             ArgumentNullException.ThrowIfNull(calc);
             if (!calc.IsActive || calc.Result.MatrixData is not { } data) return;
 
+            _editing = false;
             foreach (var r in _refs) r.Source.Closed -= r.ClosedHandler;
             _refs.Clear();
             foreach (var input in calc.Inputs) AddReferenceCore(input);
@@ -944,9 +1048,9 @@ namespace MxPlot.UI.Avalonia.Views
             _yRow.LoadFrom(data.YCount, data.YMin, data.YMax, data.YUnit ?? "");
             _extraAxes.Clear();
             _nameBox.Text = TitleOf(calc.Result);
-            _keepFixed = true;
             AttachLive(calc);
             TrackResult(calc.Result);
+            _editing = true;
 
             RefreshAll();
             _defaultFormula = "";
@@ -977,7 +1081,8 @@ namespace MxPlot.UI.Avalonia.Views
             {
                 if (!ReferenceEquals(_lastLive, calc)) return;
                 _lastLive = null;
-                UpdateButtons();
+                if (_editing) Close();
+                else UpdateButtons();
             };
             UpdateButtons();
         }
@@ -1000,7 +1105,8 @@ namespace MxPlot.UI.Avalonia.Views
             CompiledFormula formula;
             try
             {
-                formula = CompiledFormula.Compile(_formula.Text, VariableNames(), _refs.Select(r => r.Alias).ToArray(), ReferenceAxisNames());
+                formula = CompiledFormula.Compile(_formula.Text, VariableNames(), _refs.Select(r => r.Alias).ToArray(), ReferenceAxisNames(),
+                    ComplexReferences());
             }
             catch (FormulaException ex)
             {
@@ -1009,7 +1115,7 @@ namespace MxPlot.UI.Avalonia.Views
             }
 
             var scale = new Scale2D(_xRow.Count, _xRow.Min, _xRow.Max, _yRow.Count, _yRow.Min, _yRow.Max, _xRow.Unit, _yRow.Unit);
-            bool keep = KeepUpdated;
+            bool keep = LiveUpdate;
             var axes = BuildAxes();
             string name = _nameBox.Text is { Length: > 0 } n ? n : "Result";
             string formulaText = formula.Text.Trim();
@@ -1042,8 +1148,10 @@ namespace MxPlot.UI.Avalonia.Views
                 var result = await Task.Run(() =>
                 {
                     var references = sources.Select(s => new FormulaReference(s.Data, s.ValueMode)).ToArray();
-                    return FormulaEvaluator.EvaluateReferences(formula, scale, axes, references, progress, cts.Token);
+                    return FormulaEvaluator.Compute(formula, scale, axes, references, progress, cts.Token);
                 }, cts.Token);
+                // The dialog may have been closed after the computation finished but before this continuation.
+                cts.Token.ThrowIfCancellationRequested();
 
                 string? from = sources.Count == 0
                     ? null
@@ -1052,21 +1160,26 @@ namespace MxPlot.UI.Avalonia.Views
                 FormulaHistory.CreateData.Add(formulaText);
                 if (target != null && ReferenceEquals(target, _lastResult))
                 {
-                    // The same path as "Replace data": the window keeps its display settings where the
-                    // new data allows, and windows derived from the replaced data are closed. An earlier link ends
-                    // first, and a new one starts when the result is to be kept up to date.
+                    // An earlier link ends first, and a new one starts when the result is to be kept up to date.
                     EndLastLive(target);
-                    // An update is the same result made again, so the window also stays where it is: the axis
-                    // positions and the orthogonal view carry over for every axis the new data still has.
-                    bool resume = target.ResumeSettingsEnabled;
-                    target.ResumeSettingsEnabled = true;
-                    try
+                    // An update is the same result made again. When the grid, the frames and the axes are the same, it is
+                    // written into the data the window has, so that the windows that follow that data stay open.
+                    // Otherwise the data is replaced, the same path as "Replace data": the window keeps its display
+                    // settings where the new data allows, and windows derived from the replaced data are closed.
+                    if (!target.TryUpdateDataInPlace(result))
                     {
-                        ((ICommandHost)target).ReplaceData(result, null);
-                    }
-                    finally
-                    {
-                        target.ResumeSettingsEnabled = resume;
+                        // The window also stays where it is: the axis positions and the orthogonal view carry over for
+                        // every axis the new data still has.
+                        bool resume = target.ResumeSettingsEnabled;
+                        target.ResumeSettingsEnabled = true;
+                        try
+                        {
+                            ((ICommandHost)target).ReplaceData(result, null);
+                        }
+                        finally
+                        {
+                            target.ResumeSettingsEnabled = resume;
+                        }
                     }
                     target.Title = name;
                     if (keep) StartLive(target, formula);
@@ -1108,7 +1221,7 @@ namespace MxPlot.UI.Avalonia.Views
             if (busy) _updateBtn.IsEnabled = false;
             else UpdateUpdateButton();
             _closeBtn.Content = busy ? "Cancel" : "Close";
-            _progressBar.IsVisible = busy;
+            _progressBar.Opacity = busy ? 1 : 0;
         }
 
         // ── Scale row ─────────────────────────────────────────────────────────

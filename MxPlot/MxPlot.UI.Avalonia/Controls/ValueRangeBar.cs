@@ -745,6 +745,8 @@ namespace MxPlot.UI.Avalonia.Controls
         private static string FormatValue(double v)
         {
             if (double.IsNaN(v)) return "—";
+            if (double.IsPositiveInfinity(v)) return "+∞";
+            if (double.IsNegativeInfinity(v)) return "−∞";
             return (Math.Abs(v) >= 1e6 || (v != 0 && Math.Abs(v) < 0.001))
                 ? v.ToString("G4")
                 : v.ToString("G6");

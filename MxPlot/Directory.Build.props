@@ -3,8 +3,8 @@
 	<!-- Common properties for MxPlot projects -->
 
 	<PropertyGroup>
-		<Version>0.7.0</Version>
-		<PackageVersion>0.7.0</PackageVersion>
+		<Version>0.8.0</Version>
+		<PackageVersion>0.8.0</PackageVersion>
 		<Authors>u1bx0</Authors>
 		<Description>MxPlot: Multi-Axis Matrix Visualization Library for .NET. This project is currently under active development.</Description>
 

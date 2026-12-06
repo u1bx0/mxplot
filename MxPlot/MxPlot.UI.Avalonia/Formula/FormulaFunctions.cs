@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 
 namespace MxPlot.UI.Avalonia.Formula
@@ -29,16 +30,32 @@ namespace MxPlot.UI.Avalonia.Formula
     internal sealed record FormulaFunctionDoc(string Name, string Category, string Signature, string? Description);
 
     /// <summary>
-    /// The functions a formula can call. Every public static method here whose parameters and return value
-    /// are all <see cref="double"/> is a formula function, under its own name with case ignored; overloads
-    /// are told apart by their number of arguments. Each carries a <see cref="FormulaDocAttribute"/>, from
-    /// which the formula guide is built.
+    /// The functions a formula can call. Every public static method here is a formula function, under its own
+    /// name with case ignored, when it is either of
+    /// <list type="bullet">
+    /// <item>a real form: its parameters and return value are all <see cref="double"/>;</item>
+    /// <item>a complex form: it has parameters, all <see cref="Complex"/>, and returns a <see cref="double"/> or a <see cref="Complex"/>.</item>
+    /// </list>
+    /// A function may have both (<c>abs</c>). Overloads are told apart by their number of arguments, and by
+    /// the real and complex forms. A function has a complex form only where the function is analytic
+    /// or is a way to take a complex value apart; the others take real values and a complex argument is
+    /// rejected. Each carries a <see cref="FormulaDocAttribute"/>, from which the formula guide is built.
     /// </summary>
     internal static class FormulaFunctions
     {
+        private static bool IsReal(MethodInfo m)
+            => m.ReturnType == typeof(double) && m.GetParameters().All(p => p.ParameterType == typeof(double));
+
+        private static bool IsComplexForm(MethodInfo m)
+        {
+            var parameters = m.GetParameters();
+            return parameters.Length > 0 && parameters.All(p => p.ParameterType == typeof(Complex))
+                && (m.ReturnType == typeof(double) || m.ReturnType == typeof(Complex));
+        }
+
         private static readonly MethodInfo[] Methods = typeof(FormulaFunctions)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .Where(m => m.ReturnType == typeof(double) && m.GetParameters().All(p => p.ParameterType == typeof(double)))
+            .Where(m => IsReal(m) || IsComplexForm(m))
             .OrderBy(m => m.MetadataToken)
             .ToArray();
 
@@ -63,13 +80,19 @@ namespace MxPlot.UI.Avalonia.Formula
         /// <summary>Whether a function is called <paramref name="name"/>.</summary>
         public static bool Exists(string name) => Table.ContainsKey(name.ToLowerInvariant());
 
-        /// <summary>The function <paramref name="name"/> taking <paramref name="argumentCount"/> arguments, or <see langword="null"/>.</summary>
+        /// <summary>The real form of the function <paramref name="name"/> taking <paramref name="argumentCount"/> arguments, or <see langword="null"/>.</summary>
         public static MethodInfo? Find(string name, int argumentCount)
         {
             if (!Table.TryGetValue(name.ToLowerInvariant(), out var overloads)) return null;
-            var exact = overloads.FirstOrDefault(m => m.GetParameters().Length == argumentCount);
-            return exact ?? (argumentCount > 2 ? overloads.FirstOrDefault(IsVariadic) : null);
+            var exact = overloads.FirstOrDefault(m => IsReal(m) && m.GetParameters().Length == argumentCount);
+            return exact ?? (argumentCount > 2 ? overloads.FirstOrDefault(m => IsReal(m) && IsVariadic(m)) : null);
         }
+
+        /// <summary>The complex form of the function <paramref name="name"/> taking <paramref name="argumentCount"/> arguments, or <see langword="null"/>.</summary>
+        public static MethodInfo? FindComplex(string name, int argumentCount)
+            => Table.TryGetValue(name.ToLowerInvariant(), out var overloads)
+                ? overloads.FirstOrDefault(m => IsComplexForm(m) && m.GetParameters().Length == argumentCount)
+                : null;
 
         /// <summary>Whether <paramref name="method"/> may be called with more than two arguments (see <see cref="FormulaVariadicAttribute"/>).</summary>
         public static bool IsVariadic(MethodInfo method) => method.GetCustomAttribute<FormulaVariadicAttribute>() != null;
@@ -78,7 +101,7 @@ namespace MxPlot.UI.Avalonia.Formula
         public static string DescribeArity(string name)
         {
             var overloads = Table[name.ToLowerInvariant()];
-            var counts = overloads.Select(m => m.GetParameters().Length).OrderBy(n => n).ToArray();
+            var counts = overloads.Select(m => m.GetParameters().Length).Distinct().OrderBy(n => n).ToArray();
             if (overloads.Any(IsVariadic)) return $"{counts.Max()} or more arguments";
             string list = string.Join(" or ", counts);
             return counts is [1] ? "1 argument" : $"{list} arguments";
@@ -90,6 +113,7 @@ namespace MxPlot.UI.Avalonia.Formula
         private const string Shapes = "Shapes";
         private const string Utilities = "Utilities";
         private const string RandomNumbers = "Random";
+        private const string ComplexNumbers = "Complex";
 
         // ── Elementary ────────────────────────────────────────────────────────
 
@@ -200,6 +224,33 @@ namespace MxPlot.UI.Avalonia.Formula
 
         [FormulaDoc(Utilities, "num(v, a)", "v, or a when v is NaN.")]
         public static double Num(double v, double a) => double.IsNaN(v) ? a : v;
+
+        [FormulaDoc(Utilities, "inf(v)", "v, or 0 when v is +Inf or -Inf. A division by zero gives Inf: inf(1 / ix).")]
+        public static double Inf(double v) => double.IsInfinity(v) ? 0.0 : v;
+
+        [FormulaDoc(Utilities, "inf(v, a)", "v, or a when v is +Inf or -Inf. NaN is left as it is.")]
+        public static double Inf(double v, double a) => double.IsInfinity(v) ? a : v;
+
+        // ── Complex ───────────────────────────────────────────────────────────
+        // i is the imaginary unit. A real value is accepted wherever a complex one is, as z + 0i.
+
+        [FormulaDoc(ComplexNumbers, "real(z)", "The real part of z.")]
+        public static double Real(Complex z) => z.Real;
+
+        [FormulaDoc(ComplexNumbers, "imag(z)", "The imaginary part of z.")]
+        public static double Imag(Complex z) => z.Imaginary;
+
+        [FormulaDoc(ComplexNumbers, "abs(z)", "The magnitude of z.")]
+        public static double Abs(Complex z) => Complex.Abs(z);
+
+        [FormulaDoc(ComplexNumbers, "arg(z)", "The phase of z, from -pi to pi.")]
+        public static double Arg(Complex z) => z.Phase;
+
+        [FormulaDoc(ComplexNumbers, "conj(z)", "The complex conjugate of z.")]
+        public static Complex Conj(Complex z) => Complex.Conjugate(z);
+
+        [FormulaDoc(ComplexNumbers, "exp(z)", "e to the power z. A phase factor of angle a: exp(i*a).")]
+        public static Complex Exp(Complex z) => Complex.Exp(z);
 
         // ── Random ────────────────────────────────────────────────────────────
 

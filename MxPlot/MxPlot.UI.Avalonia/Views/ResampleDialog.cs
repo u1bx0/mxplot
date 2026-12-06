@@ -23,23 +23,23 @@ namespace MxPlot.UI.Avalonia.Views
 
         /// <param name="owner">The window the dialog is shown over.</param>
         /// <param name="isMultiFrame">Whether the source data has more than one frame.</param>
-        /// <param name="isLinkWindow">
-        /// Whether the owning window is itself being kept live by a sync — if so, "Replace data"
-        /// is disabled (see <see cref="ProcessingDialogBase"/>).
+        /// <param name="isReplaceBlocked">
+        /// Whether "Replace data" is disabled: the window is updated from a source window, so its content
+        /// would be overwritten again, or its host does not allow the data to be replaced.
         /// </param>
         /// <param name="src">Source data: pre-fills the current pixel counts and physical extent.</param>
         internal static Task<DialogAnswer<ResampleParameters>?> ShowAsync(
-            Window owner, bool isMultiFrame, bool isLinkWindow, IMatrixData src)
+            Window owner, bool isMultiFrame, bool isReplaceBlocked, IMatrixData src)
         {
-            var dlg = new ResampleDialog(isMultiFrame, isLinkWindow, src);
+            var dlg = new ResampleDialog(isMultiFrame, isReplaceBlocked, src);
             return dlg.ShowDialog<DialogAnswer<ResampleParameters>?>(owner);
         }
 
         // ── Construction ──────────────────────────────────────────────────────
 
-        private ResampleDialog(bool isMultiFrame, bool isLinkWindow, IMatrixData src)
+        private ResampleDialog(bool isMultiFrame, bool isReplaceBlocked, IMatrixData src)
             : base("Resample", width: 300, canResize: false, src: src,
-                   thisFrameOnlyDefault: isMultiFrame ? false : (bool?)null, showSyncSource: true)
+                   thisFrameOnlyDefault: isMultiFrame ? false : (bool?)null, showLiveUpdate: true)
         {
             const double LW = 60;
 

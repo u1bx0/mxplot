@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Numerics;
 using System.Reflection;
+using System.Text.RegularExpressions;
 
 namespace MxPlot.UI.Avalonia.Formula
 {
@@ -16,12 +18,28 @@ namespace MxPlot.UI.Avalonia.Formula
         public FormulaException(string message, int position = -1) : base(message) => Position = position;
     }
 
+    /// <summary>The type of the value a formula gives.</summary>
+    internal enum FormulaType
+    {
+        /// <summary>A <see cref="double"/>.</summary>
+        Real,
+
+        /// <summary>A <see cref="Complex"/>.</summary>
+        Complex,
+    }
+
     /// <summary>
-    /// A formula compiled to a delegate. Every value in a formula is a <see cref="double"/>; a comparison
-    /// yields 1 or 0, and any non-zero value counts as true.
+    /// A formula compiled to a delegate. A value in a formula is a <see cref="double"/> or a
+    /// <see cref="Complex"/>; a comparison yields 1 or 0, and any non-zero value counts as true.
     /// </summary>
     /// <remarks>
-    /// <para>Grammar, lowest precedence first:</para>
+    /// <para>
+    /// A formula is a result, optionally followed by definitions: <c>result; name = expression; name = expression</c>.
+    /// The result may use every name; a definition may use the names above it. The definitions are evaluated once
+    /// each, in order, before the result, and a name has the type of its value. A name cannot be a variable, a
+    /// reference, a function or a constant, and is defined once. A last ';' is optional.
+    /// </para>
+    /// <para>Grammar of an expression, lowest precedence first:</para>
     /// <code>
     /// a ? b : c
     /// ||   &amp;&amp;
@@ -36,15 +54,24 @@ namespace MxPlot.UI.Avalonia.Formula
     /// </code>
     /// <para>
     /// Names are resolved in this order: a reference, a function (when followed by a parenthesis), a
-    /// variable, a constant (<c>pi</c>, <c>tau</c>, <c>e</c>, <c>true</c>, <c>false</c>). Function,
+    /// variable, a constant (<c>pi</c>, <c>tau</c>, <c>e</c>, <c>i</c>, <c>true</c>, <c>false</c>). Function,
     /// constant and reference-member names ignore case; variable and reference names do not. A reference written alone reads the pixel the formula is evaluated for,
     /// so <c>m1 + m2</c> is the same as <c>m1[ix, iy] + m2[ix, iy]</c>. <c>^</c> is rejected because it
     /// reads as a power but is not one; <c>pow(a, b)</c> is.
     /// </para>
+    /// <para>
+    /// A value is real or complex. <c>i</c> is the imaginary unit, and a reference to complex data (see the
+    /// <c>complexReferences</c> of <see cref="Compile"/>) reads as a complex value; every other value is real.
+    /// An operation with a complex operand takes the other as complex too, so the type of the whole formula
+    /// follows from its parts (<see cref="ResultType"/>). Comparisons other than <c>==</c> and <c>!=</c>, and
+    /// <c>%</c>, need real values, as do the functions that have no complex form. <c>real</c>, <c>imag</c>,
+    /// <c>abs</c> and <c>arg</c> turn a complex value into a real one.
+    /// </para>
     /// </remarks>
     internal sealed class CompiledFormula
     {
-        private readonly Func<FormulaContext, double> _evaluate;
+        private readonly Func<FormulaContext, double>? _real;
+        private readonly Func<FormulaContext, Complex> _complex;
 
         /// <summary>The formula as written.</summary>
         public string Text { get; }
@@ -55,17 +82,41 @@ namespace MxPlot.UI.Avalonia.Formula
         /// <summary>The reference names, in the order of <see cref="FormulaContext.M"/>.</summary>
         public IReadOnlyList<string> References { get; }
 
+        /// <summary>For each reference, whether the formula reads it as a complex value; empty when none is.</summary>
+        public IReadOnlyList<bool> ComplexReferences { get; }
+
+        /// <summary>The type of the value the formula gives.</summary>
+        public FormulaType ResultType { get; }
+
         private CompiledFormula(string text, IReadOnlyList<string> variables, IReadOnlyList<string> references,
-            Func<FormulaContext, double> evaluate)
+            IReadOnlyList<bool> complexReferences, Func<FormulaContext, double>? real, Func<FormulaContext, Complex>? complex)
         {
             Text = text;
             Variables = variables;
             References = references;
-            _evaluate = evaluate;
+            ComplexReferences = complexReferences;
+            ResultType = real != null ? FormulaType.Real : FormulaType.Complex;
+            _real = real;
+            _complex = complex ?? (c => real!(c));
         }
 
-        /// <summary>Evaluates the formula for the variable values and references in <paramref name="context"/>.</summary>
-        public double Evaluate(FormulaContext context) => _evaluate(context);
+        /// <summary>Whether the formula reads reference <paramref name="index"/> as a complex value.</summary>
+        public bool ReadsComplex(int index) => index < ComplexReferences.Count && ComplexReferences[index];
+
+        /// <summary>Evaluates a formula of <see cref="FormulaType.Real"/> for the variable values and references in <paramref name="context"/>.</summary>
+        /// <exception cref="InvalidOperationException">The formula gives a complex value.</exception>
+        public double Evaluate(FormulaContext context)
+            => _real != null ? _real(context) : throw new InvalidOperationException("The formula gives a complex value.");
+
+        /// <summary>Evaluates the formula as a complex value; a real result has no imaginary part.</summary>
+        public Complex EvaluateComplex(FormulaContext context) => _complex(context);
+
+        /// <summary>The delegate that evaluates a formula of <see cref="FormulaType.Real"/>, for loops that call it per pixel.</summary>
+        internal Func<FormulaContext, double> RealEvaluator
+            => _real ?? throw new InvalidOperationException("The formula gives a complex value.");
+
+        /// <summary>The delegate that evaluates the formula as a complex value.</summary>
+        internal Func<FormulaContext, Complex> ComplexEvaluator => _complex;
 
         /// <summary>Compiles <paramref name="text"/>.</summary>
         /// <param name="variables">The variable names; a formula reads variable <c>i</c> from <see cref="FormulaContext.V"/>[i].</param>
@@ -76,24 +127,45 @@ namespace MxPlot.UI.Avalonia.Formula
         /// The axis is found by name again when the formula runs, in the data it reads then. <see langword="null"/> when no
         /// reference has axes to name.
         /// </param>
+        /// <param name="complexReferences">
+        /// For each reference, whether its data is complex and so read as a complex value. <see langword="null"/> when
+        /// none is.
+        /// </param>
         /// <exception cref="FormulaException">The text is not a valid formula.</exception>
         public static CompiledFormula Compile(string text, IReadOnlyList<string> variables, IReadOnlyList<string> references,
-            IReadOnlyList<IReadOnlyList<string>>? referenceAxes = null)
+            IReadOnlyList<IReadOnlyList<string>>? referenceAxes = null, IReadOnlyList<bool>? complexReferences = null)
         {
             text ??= "";
-            var parser = new Parser(text, variables, references, referenceAxes);
+            var parser = new Parser(text, variables, references, referenceAxes, complexReferences);
             var body = parser.ParseFormula();
-            var lambda = Expression.Lambda<Func<FormulaContext, double>>(body, parser.Context);
-            return new CompiledFormula(text, variables.ToArray(), references.ToArray(), lambda.Compile());
+            var complexFlags = complexReferences?.ToArray() ?? [];
+            if (body.Type == typeof(Complex))
+            {
+                var lambda = Expression.Lambda<Func<FormulaContext, Complex>>(body, parser.Context);
+                return new CompiledFormula(text, variables.ToArray(), references.ToArray(), complexFlags, null, lambda.Compile());
+            }
+            var real = Expression.Lambda<Func<FormulaContext, double>>(body, parser.Context);
+            return new CompiledFormula(text, variables.ToArray(), references.ToArray(), complexFlags, real.Compile(), null);
         }
 
         /// <summary>The error <paramref name="text"/> would fail to compile with, or <see langword="null"/> when it is valid.</summary>
         public static FormulaException? Check(string text, IReadOnlyList<string> variables, IReadOnlyList<string> references,
-            IReadOnlyList<IReadOnlyList<string>>? referenceAxes = null)
+            IReadOnlyList<IReadOnlyList<string>>? referenceAxes = null, IReadOnlyList<bool>? complexReferences = null)
+            => TypeOf(text, variables, references, out _, referenceAxes, complexReferences);
+
+        /// <summary>
+        /// The error <paramref name="text"/> would fail to compile with, or <see langword="null"/> when it is valid, in
+        /// which case <paramref name="type"/> is the type of the value it gives.
+        /// </summary>
+        public static FormulaException? TypeOf(string text, IReadOnlyList<string> variables, IReadOnlyList<string> references,
+            out FormulaType type, IReadOnlyList<IReadOnlyList<string>>? referenceAxes = null,
+            IReadOnlyList<bool>? complexReferences = null)
         {
+            type = FormulaType.Real;
             try
             {
-                new Parser(text ?? "", variables, references, referenceAxes).ParseFormula();
+                var body = new Parser(text ?? "", variables, references, referenceAxes, complexReferences).ParseFormula();
+                type = body.Type == typeof(Complex) ? FormulaType.Complex : FormulaType.Real;
                 return null;
             }
             catch (FormulaException ex) { return ex; }
@@ -107,31 +179,41 @@ namespace MxPlot.UI.Avalonia.Formula
         private sealed class Parser
         {
             private static readonly string[] Symbols =
-                ["||", "&&", "==", "!=", "<=", ">=", "<", ">", "+", "-", "*", "/", "%", "!", "?", ":", "(", ")", "[", "]", ",", "."];
+                ["||", "&&", "==", "!=", "<=", ">=", "<", ">", "+", "-", "*", "/", "%", "!", "?", ":", "(", ")", "[", "]", ",", ".", "=", ";"];
 
             private static readonly MethodInfo AtPixel = RefMethod(nameof(FormulaRef.At), 2);
             private static readonly MethodInfo AtFrame = RefMethod(nameof(FormulaRef.At), 3);
+            private static readonly MethodInfo ComplexAtPixel = RefMethod(nameof(FormulaRef.ComplexAt), 2);
+            private static readonly MethodInfo ComplexAtFrame = RefMethod(nameof(FormulaRef.ComplexAt), 3);
             private static readonly MethodInfo CurrentFrame = RefMethod(nameof(FormulaRef.CurrentFrame), 0);
             private static readonly MethodInfo WithAxis = RefMethod(nameof(FormulaRef.WithAxis), 3);
+
+            private static readonly Type ComplexType = typeof(Complex);
 
             private readonly string _text;
             private readonly IReadOnlyList<string> _variables;
             private readonly IReadOnlyList<string> _references;
             private readonly IReadOnlyList<IReadOnlyList<string>>? _referenceAxes;
+            private readonly IReadOnlyList<bool> _complexReferences;
             private readonly Expression _v;
             private readonly Expression _m;
+            private readonly Dictionary<string, ParameterExpression> _locals = new();
+            private readonly List<ParameterExpression> _localList = [];
+            private HashSet<string> _definedNames = [];
+            private string _defining = "";
             private Token _token;
             private int _pos;
 
             public ParameterExpression Context { get; } = Expression.Parameter(typeof(FormulaContext), "ctx");
 
             public Parser(string text, IReadOnlyList<string> variables, IReadOnlyList<string> references,
-                IReadOnlyList<IReadOnlyList<string>>? referenceAxes)
+                IReadOnlyList<IReadOnlyList<string>>? referenceAxes, IReadOnlyList<bool>? complexReferences)
             {
                 _text = text;
                 _variables = variables;
                 _references = references;
                 _referenceAxes = referenceAxes;
+                _complexReferences = complexReferences ?? [];
                 _v = Expression.Field(Context, nameof(FormulaContext.V));
                 _m = Expression.Field(Context, nameof(FormulaContext.M));
             }
@@ -147,10 +229,90 @@ namespace MxPlot.UI.Avalonia.Formula
                     if (c == '^') throw new FormulaException("'^' is not a power here. Use pow(a, b).", i);
                 }
 
+                // The result is written first. Every part after the first ';' defines a name the result and the
+                // definitions below it may use. The definitions are read first so that their names are known when
+                // the result is read; they are evaluated, in order, before it.
+                int semicolon = _text.IndexOf(';');
+                var steps = new List<Expression>();
+                if (semicolon >= 0)
+                {
+                    if (string.IsNullOrWhiteSpace(_text[..semicolon]))
+                        throw new FormulaException("The formula comes first; definitions follow it after ';'.", semicolon);
+                    _definedNames = DefinedNames(semicolon + 1);
+                    _pos = semicolon + 1;
+                    Next();
+                    ParseDefinitions(steps);
+                    _pos = 0;
+                }
+
                 Next();
                 var body = ParseTernary();
-                if (_token.Kind != TokenKind.End) throw Unexpected();
-                return body;
+                bool ended = semicolon < 0 ? _token.Kind == TokenKind.End : Is(";") && _token.Position == semicolon;
+                if (!ended)
+                {
+                    throw Is("=")
+                        ? new FormulaException("'=' is not a comparison; write == to compare. A definition goes after ';' as name = expression.", _token.Position)
+                        : Unexpected();
+                }
+                if (steps.Count == 0) return body;
+
+                steps.Add(body);
+                return Expression.Block(body.Type, _localList, steps);
+            }
+
+            /// <summary>The names the text from <paramref name="start"/> defines, found without reading the expressions.</summary>
+            private HashSet<string> DefinedNames(int start)
+            {
+                var names = new HashSet<string>();
+                foreach (var part in _text[start..].Split(';'))
+                {
+                    var match = Regex.Match(part, @"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)");
+                    if (match.Success) names.Add(match.Groups[1].Value);
+                }
+                return names;
+            }
+
+            /// <summary>Reads <c>name = expression</c> parts, separated by ';', until the end. A last ';' is allowed.</summary>
+            private void ParseDefinitions(List<Expression> steps)
+            {
+                while (_token.Kind != TokenKind.End)
+                {
+                    if (_token.Kind != TokenKind.Name)
+                        throw new FormulaException("After ';' write a definition: name = expression.", _token.Position);
+
+                    var name = _token;
+                    Next();
+                    if (Is("=="))
+                        throw new FormulaException($"A definition uses one '=': {name.Text} = expression.", _token.Position);
+                    Expect("=");
+                    CheckNewName(name);
+
+                    _defining = name.Text;
+                    var value = ParseTernary();
+                    _defining = "";
+                    var local = Expression.Variable(value.Type, name.Text);
+                    _locals[name.Text] = local;
+                    _localList.Add(local);
+                    steps.Add(Expression.Assign(local, value));
+
+                    if (Is(";")) Next();
+                    else if (_token.Kind != TokenKind.End) throw Unexpected();
+                }
+            }
+
+            private void CheckNewName(Token name)
+            {
+                string text = name.Text;
+                string reason =
+                    IndexOf(_variables, text) >= 0 ? "a variable"
+                    : IndexOf(_references, text) >= 0 ? "a reference"
+                    : FormulaFunctions.Exists(text) ? "a function"
+                    : text.ToLowerInvariant() is "pi" or "tau" or "e" or "i" or "true" or "false" ? "a constant"
+                    : "";
+                if (reason.Length > 0)
+                    throw new FormulaException($"'{text}' is {reason}; choose another name.", name.Position);
+                if (_locals.ContainsKey(text))
+                    throw new FormulaException($"'{text}' is defined twice.", name.Position);
             }
 
             // ── Tokens ────────────────────────────────────────────────────────
@@ -240,6 +402,7 @@ namespace MxPlot.UI.Avalonia.Formula
                 var whenTrue = ParseTernary();
                 Expect(":");
                 var whenFalse = ParseTernary();
+                Unify(ref whenTrue, ref whenFalse);
                 return Expression.Condition(IsTrue(condition), whenTrue, whenFalse);
             }
 
@@ -262,12 +425,14 @@ namespace MxPlot.UI.Avalonia.Formula
                 var left = ParseAdditive();
                 while (true)
                 {
-                    if (Accept("==")) left = FromBool(Expression.Equal(left, ParseAdditive()));
-                    else if (Accept("!=")) left = FromBool(Expression.NotEqual(left, ParseAdditive()));
-                    else if (Accept("<=")) left = FromBool(Expression.LessThanOrEqual(left, ParseAdditive()));
-                    else if (Accept(">=")) left = FromBool(Expression.GreaterThanOrEqual(left, ParseAdditive()));
-                    else if (Accept("<")) left = FromBool(Expression.LessThan(left, ParseAdditive()));
-                    else if (Accept(">")) left = FromBool(Expression.GreaterThan(left, ParseAdditive()));
+                    // Equality is defined for complex values; an order is not.
+                    int at = _token.Position;
+                    if (Accept("==")) left = FromBool(Compare(Expression.Equal, left, ParseAdditive()));
+                    else if (Accept("!=")) left = FromBool(Compare(Expression.NotEqual, left, ParseAdditive()));
+                    else if (Accept("<=")) left = FromBool(Order(Expression.LessThanOrEqual, "<=", at, left, ParseAdditive()));
+                    else if (Accept(">=")) left = FromBool(Order(Expression.GreaterThanOrEqual, ">=", at, left, ParseAdditive()));
+                    else if (Accept("<")) left = FromBool(Order(Expression.LessThan, "<", at, left, ParseAdditive()));
+                    else if (Accept(">")) left = FromBool(Order(Expression.GreaterThan, ">", at, left, ParseAdditive()));
                     else return left;
                 }
             }
@@ -277,8 +442,8 @@ namespace MxPlot.UI.Avalonia.Formula
                 var left = ParseMultiplicative();
                 while (true)
                 {
-                    if (Accept("+")) left = Expression.Add(left, ParseMultiplicative());
-                    else if (Accept("-")) left = Expression.Subtract(left, ParseMultiplicative());
+                    if (Accept("+")) left = Arithmetic(Expression.Add, left, ParseMultiplicative());
+                    else if (Accept("-")) left = Arithmetic(Expression.Subtract, left, ParseMultiplicative());
                     else return left;
                 }
             }
@@ -288,9 +453,16 @@ namespace MxPlot.UI.Avalonia.Formula
                 var left = ParseUnary();
                 while (true)
                 {
-                    if (Accept("*")) left = Expression.Multiply(left, ParseUnary());
-                    else if (Accept("/")) left = Expression.Divide(left, ParseUnary());
-                    else if (Accept("%")) left = Expression.Modulo(left, ParseUnary());
+                    int at = _token.Position;
+                    if (Accept("*")) left = Arithmetic(Expression.Multiply, left, ParseUnary());
+                    else if (Accept("/")) left = Arithmetic(Expression.Divide, left, ParseUnary());
+                    else if (Accept("%"))
+                    {
+                        var right = ParseUnary();
+                        if (IsComplex(left) || IsComplex(right))
+                            throw new FormulaException("'%' needs real values. Use real(), imag() or abs() of a complex value.", at);
+                        left = Expression.Modulo(left, right);
+                    }
                     else return left;
                 }
             }
@@ -299,7 +471,11 @@ namespace MxPlot.UI.Avalonia.Formula
             {
                 if (Accept("-")) return Expression.Negate(ParseUnary());
                 if (Accept("+")) return ParseUnary();
-                if (Accept("!")) return FromBool(Expression.Equal(ParseUnary(), Expression.Constant(0.0)));
+                if (Accept("!"))
+                {
+                    var operand = ParseUnary();
+                    return FromBool(Expression.Equal(operand, Zero(operand.Type)));
+                }
                 return ParsePrimary();
             }
 
@@ -325,6 +501,13 @@ namespace MxPlot.UI.Avalonia.Formula
                 int reference = IndexOf(_references, name.Text);
                 if (reference >= 0) return ParseReference(name, reference);
 
+                if (_locals.TryGetValue(name.Text, out var local))
+                {
+                    if (Is("(") || Is("["))
+                        throw new FormulaException($"'{name.Text}' is a value; it cannot be called or indexed.", name.Position);
+                    return local;
+                }
+
                 if (Is("(")) return ParseCall(name);
 
                 int variable = IndexOf(_variables, name.Text);
@@ -335,12 +518,19 @@ namespace MxPlot.UI.Avalonia.Formula
                     case "pi": return Expression.Constant(Math.PI);
                     case "tau": return Expression.Constant(Math.Tau);
                     case "e": return Expression.Constant(Math.E);
+                    case "i": return Expression.Constant(Complex.ImaginaryOne);
                     case "true": return Expression.Constant(1.0);
                     case "false": return Expression.Constant(0.0);
                 }
 
                 if (FormulaFunctions.Exists(name.Text))
                     throw new FormulaException($"'{name.Text}' is a function; write {name.Text}(...).", name.Position);
+                if (name.Text == _defining)
+                    throw new FormulaException($"'{name.Text}' is used in its own definition.", name.Position);
+                if (_definedNames.Contains(name.Text))
+                    throw new FormulaException($"'{name.Text}' is defined below this point; define it above its first use.", name.Position);
+                if (Is("="))
+                    throw new FormulaException("The formula comes first; definitions follow it after ';': formula; name = expression.", name.Position);
                 throw new FormulaException($"Unknown name '{name.Text}'.", name.Position);
             }
 
@@ -351,9 +541,26 @@ namespace MxPlot.UI.Avalonia.Formula
 
                 Expect("(");
                 var args = ParseArguments(")");
-                var method = FormulaFunctions.Find(name.Text, args.Count)
-                    ?? throw new FormulaException(
+
+                // A function has a real form, a complex form or both. Real arguments take the real form when there
+                // is one; a complex argument needs the complex form.
+                bool anyComplex = args.Any(IsComplex);
+                var method = anyComplex ? null : FormulaFunctions.Find(name.Text, args.Count);
+                if (method == null)
+                {
+                    method = FormulaFunctions.FindComplex(name.Text, args.Count);
+                    if (method != null) args = args.Select(ToComplex).ToList();
+                    else if (anyComplex && FormulaFunctions.Find(name.Text, args.Count) != null)
+                    {
+                        throw new FormulaException(
+                            $"{name.Text} needs real values. Use real(), imag(), abs() or arg() of a complex value.", name.Position);
+                    }
+                }
+                if (method == null)
+                {
+                    throw new FormulaException(
                         $"{name.Text} takes {FormulaFunctions.DescribeArity(name.Text)}, not {args.Count}.", name.Position);
+                }
 
                 // A variadic function is written for two arguments and applied from left to right to more.
                 if (args.Count > 2 && FormulaFunctions.IsVariadic(method))
@@ -368,6 +575,7 @@ namespace MxPlot.UI.Avalonia.Formula
             private Expression ParseReference(Token name, int index)
             {
                 var reference = Expression.ArrayIndex(_m, Expression.Constant(index));
+                bool complex = index < _complexReferences.Count && _complexReferences[index];
 
                 if (Accept("["))
                 {
@@ -375,7 +583,8 @@ namespace MxPlot.UI.Avalonia.Formula
                     if (args.Count is not (2 or 3))
                         throw new FormulaException($"{name.Text}[...] takes ix, iy, then a frame or axes such as iz:2.", name.Position);
                     if (axes.Count > 0) args.Add(FrameWithAxes(reference, args, axes, name));
-                    return Expression.Call(reference, args.Count == 2 ? AtPixel : AtFrame, args);
+                    var read = complex ? (args.Count == 2 ? ComplexAtPixel : ComplexAtFrame) : (args.Count == 2 ? AtPixel : AtFrame);
+                    return Expression.Call(reference, read, RealArguments(args, name));
                 }
 
                 if (Accept("."))
@@ -398,7 +607,8 @@ namespace MxPlot.UI.Avalonia.Formula
                             if (args.Count > 1)
                                 throw new FormulaException($"{name.Text}.{(member == "max" ? "Max" : "Min")} takes nothing, or a frame.", name.Position);
                             return Expression.Call(reference,
-                                RefMethod(member == "max" ? nameof(FormulaRef.Max) : nameof(FormulaRef.Min), args.Count), args);
+                                RefMethod(member == "max" ? nameof(FormulaRef.Max) : nameof(FormulaRef.Min), args.Count),
+                                RealArguments(args, name));
                         default:
                             if (args.Count != 0)
                                 throw new FormulaException($"{name.Text}.{(member == "maxall" ? "MaxAll" : "MinAll")} takes no argument.", name.Position);
@@ -414,7 +624,9 @@ namespace MxPlot.UI.Avalonia.Formula
                     if (position.Count is not (2 or 3))
                         throw new FormulaException($"{name.Text}(...) takes x, y, then a frame or axes such as iz:2.", name.Position);
                     if (axes.Count > 0) position.Add(FrameWithAxes(reference, position, axes, name));
-                    return Expression.Call(reference, RefMethod(nameof(FormulaRef.AtPosition), position.Count), position);
+                    return Expression.Call(reference,
+                        RefMethod(complex ? nameof(FormulaRef.ComplexAtPosition) : nameof(FormulaRef.AtPosition), position.Count),
+                        RealArguments(position, name));
                 }
 
                 // A reference alone reads the pixel being evaluated.
@@ -422,7 +634,7 @@ namespace MxPlot.UI.Avalonia.Formula
                 int iy = IndexOf(_variables, "iy");
                 if (ix < 0 || iy < 0)
                     throw new FormulaException($"Read {name.Text} as {name.Text}[ix, iy] or {name.Text}(x, y).", name.Position);
-                return Expression.Call(reference, AtPixel, Variable(ix), Variable(iy));
+                return Expression.Call(reference, complex ? ComplexAtPixel : AtPixel, Variable(ix), Variable(iy));
             }
 
             /// <summary>
@@ -461,7 +673,10 @@ namespace MxPlot.UI.Avalonia.Formula
 
                         Next();
                         Expect(":");
-                        axes.Add((names[axis], ParseTernary()));
+                        var position = ParseTernary();
+                        if (IsComplex(position))
+                            throw new FormulaException($"The position along '{axisName.Text}' must be real.", axisName.Position);
+                        axes.Add((names[axis], position));
                     }
                     else
                     {
@@ -508,7 +723,52 @@ namespace MxPlot.UI.Avalonia.Formula
 
             private Expression Variable(int index) => Expression.ArrayIndex(_v, Expression.Constant(index));
 
-            private static Expression IsTrue(Expression value) => Expression.NotEqual(value, Expression.Constant(0.0));
+            private static bool IsComplex(Expression value) => value.Type == ComplexType;
+
+            private static Expression ToComplex(Expression value) => IsComplex(value) ? value : Expression.Convert(value, ComplexType);
+
+            private static Expression Zero(Type type) => type == ComplexType ? Expression.Constant(Complex.Zero) : Expression.Constant(0.0);
+
+            /// <summary>Makes both operands complex when either is.</summary>
+            private static void Unify(ref Expression a, ref Expression b)
+            {
+                if (!IsComplex(a) && !IsComplex(b)) return;
+                a = ToComplex(a);
+                b = ToComplex(b);
+            }
+
+            private static Expression Arithmetic(Func<Expression, Expression, BinaryExpression> make, Expression a, Expression b)
+            {
+                Unify(ref a, ref b);
+                return make(a, b);
+            }
+
+            private static Expression Compare(Func<Expression, Expression, BinaryExpression> make, Expression a, Expression b)
+            {
+                Unify(ref a, ref b);
+                return make(a, b);
+            }
+
+            private static Expression Order(Func<Expression, Expression, BinaryExpression> make, string symbol, int position,
+                Expression a, Expression b)
+            {
+                if (IsComplex(a) || IsComplex(b))
+                {
+                    throw new FormulaException(
+                        $"'{symbol}' needs real values. Use abs(), real(), imag() or arg() of a complex value.", position);
+                }
+                return make(a, b);
+            }
+
+            /// <summary>The arguments of a read of data, which are positions and frames and so must be real.</summary>
+            private static List<Expression> RealArguments(List<Expression> args, Token reference)
+            {
+                if (args.Any(IsComplex))
+                    throw new FormulaException($"A position or frame of {reference.Text} must be real.", reference.Position);
+                return args;
+            }
+
+            private static Expression IsTrue(Expression value) => Expression.NotEqual(value, Zero(value.Type));
 
             private static Expression FromBool(Expression condition)
                 => Expression.Condition(condition, Expression.Constant(1.0), Expression.Constant(0.0));

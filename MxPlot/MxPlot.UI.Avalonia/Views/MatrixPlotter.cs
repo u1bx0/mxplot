@@ -136,7 +136,7 @@ namespace MxPlot.UI.Avalonia.Views
 
             // _currentData - not _view.MatrixData - is what almost everything outside rendering
             // itself reads (histogram/Composite bookkeeping below, the public MatrixData property
-            // that Sync sources and LinkedView recomputes read from). A plain field write has none
+            // that follower recomputes read from). A plain field write has none
             // of the cost the Initializing scope above is avoiding (no event, no rebuild), so there
             // is no reason to leave it stale: doing so left the LUT-mode XY-projection window's
             // histogram pinned to whatever frame was on screen when the window was first opened,
@@ -154,7 +154,7 @@ namespace MxPlot.UI.Avalonia.Views
 
             // The Scale tab (X/Y pixel counts, min/max, step) is rebuilt from _currentData, which was
             // just updated above - without this, a window whose pixel count changes on every update
-            // (a Resample/FFT Sync follower of a resized ROI View, for instance) keeps showing
+            // (a Resample/FFT follower of a resized ROI View, for instance) keeps showing
             // whatever size the tab last had when the hamburger menu was opened, even though the data
             // and the rendered image are already correct. Cheap (a handful of controls) even when the
             // panel is not currently shown, so unlike RefreshHistograms this needs no visibility gate.
@@ -625,14 +625,14 @@ namespace MxPlot.UI.Avalonia.Views
         /// replaces the underlying data, and when <see cref="UpdateProjectionData"/> swaps in a
         /// newly derived frame.
         /// Used by <see cref="LinkRefresh"/> to propagate refresh across linked plotters
-        /// that share underlying <c>T[]</c> frame data, and by filter sync windows
+        /// that share underlying <c>T[]</c> frame data, and by live windows
         /// to trigger downstream re-computation.
         /// </summary>
         public event EventHandler? Refreshed;
 
         /// <summary>
         /// Raised on the UI thread after the value mode the data is shown in (the view's
-        /// <see cref="ComplexValueMode"/>) changes. Sync windows that reduced a multi-mode source to single
+        /// <see cref="ComplexValueMode"/>) changes. Live windows that reduced a multi-mode source to single
         /// values recompute on it.
         /// </summary>
         internal event EventHandler? ComplexValueModeChanged;
@@ -1327,7 +1327,7 @@ namespace MxPlot.UI.Avalonia.Views
         /// <see cref="Refresh"/> link so that refreshing either window propagates to the other —
         /// use this when both windows share the same underlying <c>T[]</c> frame data.
         /// Set <paramref name="linkRefresh"/> to <c>false</c> when the child manages its own update
-        /// logic (e.g. filter sync windows that recompute on demand).
+        /// logic (e.g. live windows that recompute on demand).
         /// The caller is responsible for calling <see cref="Window.Show"/>.
         /// </summary>
         public MatrixPlotter CreateLinked(
@@ -1582,18 +1582,18 @@ namespace MxPlot.UI.Avalonia.Views
         /// (Log Transform / Normalize / Convert / Crop / Grayscale / Extract / Reverse Stack, etc.)
         /// rather than a routine internal refresh. Closes first every window derived from the data
         /// being replaced: the windows syncing their content from this one (see
-        /// <see cref="CloseSyncFollowers"/> for why a follower's subscriptions would otherwise
+        /// <see cref="CloseFollowers"/> for why a follower's subscriptions would otherwise
         /// silently go stale) and the linked windows that share its frame buffers (see
         /// <see cref="CloseLinkedChildren"/>, which would otherwise go on showing, and for virtual data
         /// reading, frames of data this window has let go of). Leave <see langword="false"/> (default)
-        /// for internal recompute ticks (sync followers refreshing themselves, orthogonal live-extract
+        /// for internal recompute ticks (followers refreshing themselves, orthogonal live-extract
         /// refresh) where the "same logical view, new data" relationship should be preserved.
         /// </param>
         private void SetMatrixData(IMatrixData? data, bool closeDerivedWindows = false)
         {
             if (closeDerivedWindows)
             {
-                CloseSyncFollowers();
+                CloseFollowers();
                 CloseLinkedChildren();
             }
             using var _ = _reentrancy.Begin(GuardContext.Initializing);
@@ -3246,12 +3246,12 @@ namespace MxPlot.UI.Avalonia.Views
 
             public IPlotWindowService WindowService => MatrixPlotterPluginRegistry.WindowService;
 
-            public IDisposable ShowSyncedMatrixPlotter(IMatrixData initial, string title,
-                Func<PlotSyncInput, CancellationToken, IMatrixData?> transform)
+            public IDisposable ShowLiveMatrixPlotter(IMatrixData initial, string title,
+                Func<PlotLiveInput, CancellationToken, IMatrixData?> transform)
             {
                 ArgumentNullException.ThrowIfNull(initial);
                 ArgumentNullException.ThrowIfNull(transform);
-                return _host.OpenPluginSyncedWindow(initial, title, transform);
+                return _host.OpenPluginFollowerWindow(initial, title, transform);
             }
 
             public int ActiveFrameIndex => _host._view.FrameIndex;

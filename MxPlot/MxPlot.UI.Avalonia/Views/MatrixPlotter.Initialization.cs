@@ -448,92 +448,11 @@ namespace MxPlot.UI.Avalonia.Views
         /// </summary>
         private Border BuildLutModeDetails()
         {
-            _levelNud = new NumericUpDown
-            {
-                Minimum = 2,
-                Maximum = 4096,
-                Value = 256,
-                Increment = 1,
-                Width = 60,
-                Height = 20,
-                MinHeight = 0,
-                FontSize = 11,
-                VerticalAlignment = VerticalAlignment.Center,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                HorizontalContentAlignment = HorizontalAlignment.Center,
-                Padding = new Thickness(4, 0),
-            };
-            _levelNud.Classes.Add("compact");
-
-            _invertLutChk = new ToggleButton
-            {
-                // ◑ half-filled circle: circle outline (Stroke) + right semicircle (Fill).
-                // PathIcon supports only Fill, so two overlaid Path elements are used.
-                Content = new PathIcon
-                {
-                    Data = Geometry.Parse(
-                        "F1 " +
-                        "M 8,1 A 7,7 0 0,1 8,15 A 7,7 0 0,1 8,1 Z " +
-                        "M 8,2 A 6,6 0 0,0 8,14 L 8,2 Z"),
-                    Width = 14,
-                    Height = 14,
-                },
-                VerticalAlignment = VerticalAlignment.Center,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                MinHeight = 0,
-                Height = 20,
-                Margin = new Thickness(2, 0, 0, 0),
-                Padding = new Thickness(5, 0),
-            };
-            ToolTip.SetTip(_invertLutChk, "Invert LUT");
-
-            // Histogram visualization (shown only when settings panel is expanded)
-            _histogramPlot = new HistogramPlotControl
-            {
-                Width = 280,  // Initial width matching MaxHistogramWidth; resized dynamically via _rangeBar.SizeChanged
-                Height = 24,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0,2,0,4),
-            };
-
-            var settingsRow = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 4,
-                Margin = new Thickness(30, 2, 10, 2),
-            };
-            settingsRow.Children.Add(new TextBlock
-            {
-                Text = "Level:",
-                FontSize = 11,
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-            settingsRow.Children.Add(_levelNud);
-            settingsRow.Children.Add(_invertLutChk);
-            settingsRow.Children.Add(new Border
-            {
-                Width = 1,
-                Background = Brushes.Gray,
-                Margin = new Thickness(5, 3),
-            });
-            settingsRow.Children.Add(_histogramPlot);
-
-            // Dynamically adjust histogram width based on available space in settingsRow.
-            // Fixed elements: "Level:" label (~35px) + LevelNud (60px) + InvertChk (~35px)
-            //                 + separator (1px + 10px margin) + spacing (4px × 3) = ~157px
-            // Margins: left (30px) + right (10px) = 40px
-            // Total fixed width: ~197px
-            settingsRow.SizeChanged += (_, e) =>
-            {
-                if (_histogramPlot == null) return;
-
-                const double FixedElementsWidth = 197.0;  // Sum of all non-histogram elements
-                const double MaxHistogramWidth = 280.0;
-                const double MinHistogramWidth = 50.0;
-                
-                double availableWidth = e.NewSize.Width - FixedElementsWidth;
-                _histogramPlot.Width = Math.Clamp(availableWidth, MinHistogramWidth, MaxHistogramWidth);
-            };
+            var settingsRow = new LutSettingsRow { Margin = new Thickness(30, 2, 10, 2) };
+            _levelNud = settingsRow.LevelBox;
+            _invertLutChk = settingsRow.InvertButton;
+            // Shown only while the settings panel is expanded
+            _histogramPlot = settingsRow.Histogram;
 
             return new Border
             {

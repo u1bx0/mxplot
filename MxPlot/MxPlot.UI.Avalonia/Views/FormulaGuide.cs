@@ -54,6 +54,16 @@ namespace MxPlot.UI.Avalonia.Views
         /// what each gives. They are not functions, so they are described here rather than in
         /// <see cref="FormulaFunctions"/>.
         /// </summary>
+        internal static IReadOnlyList<(string Signature, string Description)> SyntaxDocs { get; } =
+        [
+            ("result; name = expression; ...",
+                "Names a value to use in the result and in the definitions below it. The result comes first; each ';' starts "
+                + "a definition, and a last ';' is optional. A name is defined once, and cannot be a variable, a reference, "
+                + "a function or a constant. Shift+Enter breaks the line; Enter applies."),
+            ("S * 2; S = x + 1", "A name is worked out once for each pixel, so rand() and randn() give one value however often it is used."),
+            ("abs(S); S = x + i * m1", "A name keeps the type of its value, real or complex."),
+        ];
+
         internal static IReadOnlyList<(string Signature, string Description)> ReferenceDocs { get; } =
         [
             ("m1", "The value at the pixel being computed. The data must have the grid of the result."),
@@ -241,10 +251,21 @@ namespace MxPlot.UI.Avalonia.Views
             Add(N("  For a power write "), C("pow(a, b)"), N(", not ^."));
             Gap();
             Add(H("CONSTANTS"));
-            Add(P("  "), C("pi  tau  e  true  false"));
+            Add(P("  "), C("pi  tau  e  i  true  false"), N("    i is the imaginary unit"));
             Gap();
-            Add(N("Every value is a number. A read outside the data gives NaN, and NaN passes through"));
+            Add(N("A value is real or complex; complex data reads as complex. < <= > >= and % need real"));
+            Add(N("values: use "), C("abs(z)"), N(", "), C("real(z)"), N(", "), C("imag(z)"), N(" or "), C("arg(z)"), N("."));
+            Gap();
+            Add(N("A read outside the data gives NaN, and NaN passes through"));
             Add(N("calculations; "), C("num(v)"), N(" replaces it. NaN is not equal to itself: "), C("v != v"), N(" tests for it."));
+            Add(N("A division by zero gives +Inf or -Inf (0 / 0 gives NaN); "), C("inf(v)"), N(" replaces an infinity."));
+            Gap();
+            Add(H("NAMED VALUES"));
+            foreach (var (signature, description) in SyntaxDocs)
+            {
+                Add(P("  "), C(signature));
+                Add(N("      " + description));
+            }
             Gap();
             Add(H("DATA  (m1, m2, ...)"));
             foreach (var (signature, description) in ReferenceDocs)
@@ -287,7 +308,7 @@ namespace MxPlot.UI.Avalonia.Views
             var byName = FormulaFunctions.Docs.Where(d => Matches(d.Name)).ToList();
             var others = FormulaFunctions.Docs.Where(d => !Matches(d.Name) && (Matches(d.Signature) || Matches(d.Description)));
             var found = byName.Concat(others).ToList();
-            var references = ReferenceDocs.Where(r => Matches(r.Signature) || Matches(r.Description)).ToList();
+            var references = ReferenceDocs.Concat(SyntaxDocs).Where(r => Matches(r.Signature) || Matches(r.Description)).ToList();
 
             var lines = new List<List<GuideRun>>();
             if (found.Count == 0 && references.Count == 0)
