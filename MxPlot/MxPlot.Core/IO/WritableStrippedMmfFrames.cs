@@ -268,7 +268,7 @@ namespace MxPlot.Core.IO
                     else
                     {
                         // Slow path: Cross-volume, physical bit-by-bit copy
-                        File.Copy(currentPath, targetPath, overwrite: true);
+                        CopyFile(currentPath, targetPath, progress);
                         this.SourcePath = targetPath;
                         this.IsTemporary = false;
                         // Delete old temp file after copying to ensure we don't lose data if the copy fails
@@ -290,6 +290,57 @@ namespace MxPlot.Core.IO
                 }
             }
 
+        }
+
+        /// <summary>
+        /// Copies the backing file in blocks, overwriting <paramref name="targetPath"/>, and reports the
+        /// copied amount as a 0-based frame index. A partly written target is deleted on failure.
+        /// </summary>
+        private void CopyFile(string sourcePath, string targetPath, IProgress<int>? progress)
+        {
+            const int BlockSize = 4 * 1024 * 1024;
+
+            // bufferSize 0: the blocks are already large, so FileStream's own buffer would only add a copy.
+            using var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                bufferSize: 0, FileOptions.SequentialScan);
+            long length = source.Length;
+            var target = new FileStream(targetPath, new FileStreamOptions
+            {
+                Mode = FileMode.Create,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = 0,
+                PreallocationSize = length, // a full disk fails here, not after a long copy
+            });
+
+            try
+            {
+                using (target)
+                {
+                    var buffer = new byte[(int)Math.Clamp(length, 1, BlockSize)];
+                    long copied = 0;
+                    int reported = 0; // whole frames' worth of bytes reported so far
+                    int read;
+                    while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        target.Write(buffer, 0, read);
+                        copied += read;
+
+                        int frames = (int)Math.Min(Count, (double)copied / length * Count);
+                        if (frames > reported)
+                        {
+                            reported = frames;
+                            progress?.Report(frames - 1);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                try { File.Delete(targetPath); }
+                catch { }
+                throw;
+            }
         }
 
         /// <summary>

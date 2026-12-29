@@ -31,7 +31,8 @@ public sealed class BatchCsvExportPlugin : IMxPlotAppPlugin
             var path = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
                 $"{data.XCount}x{data.YCount}.csv");
-            FormatRegistry.CreateWriter(path)?.Write(data, path);
+            var writer = FormatRegistry.CreateWriter(path);
+            if (writer != null) data.SaveAs(path, writer);
         }
     }
 }
@@ -47,8 +48,8 @@ collected under a shared submenu in the Tools menu instead of sitting at the top
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="MxPlot" Version="0.8.0" />
-  <PackageReference Include="MxPlot.App.Plugins" Version="0.8.0" />
+  <PackageReference Include="MxPlot" Version="0.9.0" />
+  <PackageReference Include="MxPlot.App.Plugins" Version="0.9.0" />
 </ItemGroup>
 ```
 

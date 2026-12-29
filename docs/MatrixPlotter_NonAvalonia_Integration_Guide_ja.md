@@ -1,7 +1,7 @@
 ﻿# WinForms / WPF から Avalonia MxPlotter を使う手順
 
 **作成日**: 2026-4-19  
-**更新日**: 2026-08-20  
+**更新日**: 2026-12-24  
 **対象バージョン**: `MxPlot.UI.Avalonia` (Avalonia 11.3.x), .NET 10
 
 ---
@@ -40,11 +40,11 @@ WinForms / WPF プロジェクトの `.csproj` に以下を追加します。
   <PackageReference Include="MxPlot" Version="0.1.0" />
   <!-- Avalonia Windows バックエンド（Win32 + Skia）-->
   <!-- ⚠️ バージョンは MxPlot.UI.Avalonia の依存 Avalonia と完全に一致させること -->
-  <PackageReference Include="Avalonia.Win32" Version="11.3.18" />
-  <PackageReference Include="Avalonia.Skia" Version="11.3.18" />
+  <PackageReference Include="Avalonia.Win32" Version="11.3.24" />
+  <PackageReference Include="Avalonia.Skia" Version="11.3.24" />
   <!-- WinForms のキーボードイベント転送に必要（WinFormsAvaloniaMessageFilter）-->
   <!-- 直接埋め込み（セクション 9）にも必要 -->
-  <PackageReference Include="Avalonia.Win32.Interoperability" Version="11.3.18" />
+  <PackageReference Include="Avalonia.Win32.Interoperability" Version="11.3.24" />
 </ItemGroup>
 ```
 
@@ -529,6 +529,7 @@ void OnNewSample(int ix, int iy, float value)
 | DPI（WinForms） | `ApplicationConfiguration.Initialize()` が DPI 設定を自動で処理します（テンプレートのデフォルト）|
 | バージョン固定 | `Avalonia.Win32` / `Avalonia.Skia` は `MxPlot.UI.Avalonia` の Avalonia バージョンと一致させる |
 | `WinFormsAvaloniaMessageFilter` | **WinForms のみ必須**。`Application.AddMessageFilter()` で `Application.Run()` 前に登録する。登録しないと `MatrixPlotter` および埋め込み `MxView` でキーボード入力が機能しない。WPF では WPF メッセージループが自動転送するため不要 |
+| 保存中の終了 | ホストアプリが終了すると、`MatrixPlotter` が書き込み中のファイルは途中で切れる。終了する前に、開いているウィンドウの `IsSaving` を確認し、終了を取り消すかユーザーに確認する（`FormClosing` / `Window.Closing` など） |
 | `Avalonia.Desktop` | **使用禁止**（`Tmds.DBus.Protocol` 脆弱性 GHSA-xrw6-gwf8-vvr9 が混入） |
 
 ---
@@ -545,9 +546,9 @@ void OnNewSample(int ix, int iy, float value)
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Avalonia.Win32" Version="11.3.18" />
-  <PackageReference Include="Avalonia.Skia" Version="11.3.18" />
-  <PackageReference Include="Avalonia.Win32.Interoperability" Version="11.3.18" />
+  <PackageReference Include="Avalonia.Win32" Version="11.3.24" />
+  <PackageReference Include="Avalonia.Skia" Version="11.3.24" />
+  <PackageReference Include="Avalonia.Win32.Interoperability" Version="11.3.24" />
 </ItemGroup>
 ```
 

@@ -150,6 +150,7 @@ Methods operating on the `VolumeAccessor<T>` returned by `AsVolume()`.
 | Method | Zero-copy | Constraints | Description |
 |---|---|---|---|
 | `CreateProjection<T>(axis, mode)` | ✗ Deep only | Requires `INumber<T>, IMinMaxValue<T>` | MIP / MinIP / AIP projection. Supports all three X/Y/Z axis directions |
+| `Apply(new ProgressiveSliceOperation(axis, index))` | ✗ Deep only | X or Y only | XZ / YZ section of file-backed data, read in passes (coarse to fine) |
 
 ---
 
@@ -220,6 +221,7 @@ MatrixData<T> src                   MatrixData<T> result (shallow)
 | Collapse all frames into one (Mean, Max, etc.) | `Reduce(EntireReducerFunc)` | Deep |
 | Remove an axis to reduce dimensionality | `Reduce(targetAxisName, ReducerFunc)` | Deep |
 | Extract a rectangular ROI | `Crop` / `CropByCoordinates` / `CropCenter` | Deep |
+| Read part of one frame into your own buffer | `CopyRegion` / `CopyRow` / `CopyColumn` | Deep |
 | High-speed update of 3D orthogonal sections | `VolumeAccessor.SliceOrthogonal` (buffer reuse) | △ |
 | Viewpoint transform (XY → YZ stacking, etc.) | `VolumeAccessor.Restack(ViewFrom)` | Deep |
 | MIP / MinIP / AIP projection | `VolumeAccessor.CreateProjection<T>` | Deep |

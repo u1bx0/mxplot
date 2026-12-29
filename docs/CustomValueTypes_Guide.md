@@ -2,7 +2,7 @@
 
 **MxPlot.Core — Element Types and Value Modes**
 
-> Last Updated: 2026-09-27 (0.6.0-dev2)
+> Last Updated: 2026-12-28
 > Status: **Core API stable; UI support for custom structs is partial** (see [UI Support](#ui-support))
 
 ## 📚 Table of Contents
@@ -456,8 +456,8 @@ The same applies to `Complex`: to smooth a spectrum's magnitude, use
 |---|---|---|
 | Save (`SaveAs(path, new MxBinaryFormat())`) | ✅ | ✅ Raw element bytes; the header records the `TypeId` and each frame's range for every mode |
 | Typed load (`MatrixDataSerializer.Load<T>(path)`) | ✅ | ✅ The type must be registered; the header's `TypeId` must match |
-| Untyped load (`MatrixDataSerializer.LoadDynamic(path)`) | ✅ | ❌ Not supported yet |
-| Virtual (memory-mapped) load of uncompressed files | ✅ | Typed only (`LoadVirtual<T>`) |
+| Untyped load (`MatrixDataSerializer.LoadDynamic(path)`, `FormatRegistry`) | ✅ | ✅ The type must be registered |
+| Virtual (memory-mapped) load of uncompressed files | ✅ | ✅ The type must be registered |
 
 ```csharp
 flow.SaveAs("flow.mxd", new MxBinaryFormat());

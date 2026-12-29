@@ -1,6 +1,6 @@
 ﻿# MxPlot Documentation
 
-**Last Updated**: 2026-11-26
+**Last Updated**: 2026-12-28
 
 - Detailed guides and technical references for the MxPlot library stack.
 - Content may be updated as the library evolves
@@ -11,6 +11,9 @@
 ---
 
 ## MxPlot.Core — Data Model
+
+- **[File I/O Guide](./FileIO_Guide.md)** ([日本語](./FileIO_Guide_ja.md))  
+  How reading and writing are designed: the reader/writer interfaces, `FormatRegistry`, loading modes, and the built-in formats (`.mxd`, CSV, FITS).
 
 - **[MatrixData Operations Guide](./MatrixData_Operations_Guide.md)** ([日本語](./MatrixData_Operations_Guide_ja.md))  
   Comprehensive reference for MatrixData operations: transformations, slicing, projections, and pipelines.

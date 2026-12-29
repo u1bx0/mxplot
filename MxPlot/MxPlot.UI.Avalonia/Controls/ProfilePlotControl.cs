@@ -230,6 +230,43 @@ namespace MxPlot.UI.Avalonia.Controls
                 new SolidColorBrush(_fitOverlayColor), _fitOverlayLineWidth,
                 new DashStyle([5, 3], 0));
 
+        // ── Peak width mark ─────────────────────────────────────────────────────
+        private const double PeakWidthCapHalf = 6;
+        private (double Left, double Right, double Level)? _peakWidthMark;
+        private Color _peakWidthColor = Color.FromRgb(220, 40, 40);
+        private double _peakWidthLineWidth = 2.0;
+        private Color? _fitRangeMarkerColor;
+
+        /// <summary>
+        /// A horizontal bar from <c>Left</c> to <c>Right</c> at the height <c>Level</c>, in data
+        /// coordinates, or <c>null</c> for none.
+        /// </summary>
+        public (double Left, double Right, double Level)? PeakWidthMark
+        {
+            get => _peakWidthMark;
+            set { if (_peakWidthMark == value) return; _peakWidthMark = value; InvalidateVisual(); }
+        }
+
+        /// <summary>Color of the peak width bar.</summary>
+        public Color PeakWidthColor => _peakWidthColor;
+        /// <summary>Line width of the peak width bar.</summary>
+        public double PeakWidthLineWidth => _peakWidthLineWidth;
+
+        /// <summary>Updates the color and line width of the peak width bar.</summary>
+        public void SetPeakWidthStyle(Color color, double lineWidth)
+        {
+            _peakWidthColor = color;
+            _peakWidthLineWidth = lineWidth;
+            InvalidateVisual();
+        }
+
+        /// <summary>Color of the range markers, or <c>null</c> for the color of the fit curve.</summary>
+        public Color? FitRangeMarkerColor
+        {
+            get => _fitRangeMarkerColor;
+            set { if (_fitRangeMarkerColor == value) return; _fitRangeMarkerColor = value; InvalidateVisual(); }
+        }
+
         /// <summary>Gets or sets the axis border and tick line thickness in device-independent pixels.</summary>
         public double AxisThickness
         {
@@ -573,6 +610,9 @@ namespace MxPlot.UI.Avalonia.Controls
                 FitOverlayName = _fitOverlayName,
                 FitOverlayColor = _fitOverlayColor,
                 FitOverlayLineWidth = _fitOverlayLineWidth,
+                PeakWidthMark = _peakWidthMark,
+                PeakWidthColor = _peakWidthColor,
+                PeakWidthLineWidth = _peakWidthLineWidth,
             };
         }
 
@@ -849,6 +889,8 @@ namespace MxPlot.UI.Avalonia.Controls
                 }
                 if (_fitOverlayPoints != null && _fitOverlayPoints.Count > 1)
                     DrawFitOverlay(ctx, pa);
+                if (_peakWidthMark is { } mark)
+                    DrawPeakWidthMark(ctx, mark, pa);
             }
 
             // Axis border
@@ -968,6 +1010,17 @@ namespace MxPlot.UI.Avalonia.Controls
                 }
             }
             ctx.DrawGeometry(null, _fitOverlayPen, geo);
+        }
+
+        private void DrawPeakWidthMark(DrawingContext ctx, (double Left, double Right, double Level) mark, Rect pa)
+        {
+            var left = DataToScreen(mark.Left, mark.Level, pa);
+            var right = DataToScreen(mark.Right, mark.Level, pa);
+            var pen = new Pen(new SolidColorBrush(_peakWidthColor), _peakWidthLineWidth);
+            var cap = new Vector(0, PeakWidthCapHalf);
+            ctx.DrawLine(pen, left, right);
+            ctx.DrawLine(pen, left - cap, left + cap);
+            ctx.DrawLine(pen, right - cap, right + cap);
         }
 
         // ── Legend ──────────────────────────────────────────────────────────────
@@ -1360,7 +1413,7 @@ namespace MxPlot.UI.Avalonia.Controls
         {
             if (_entries.Count == 0 || pa.Width <= 0 || !FitRangeAdjustable
                 || !TryGetFitEnds(out var start, out var end)) return;
-            var color = _fitOverlayColor;
+            var color = _fitRangeMarkerColor ?? _fitOverlayColor;
             var linePen = new Pen(new SolidColorBrush(Color.FromArgb(200, color.R, color.G, color.B)), 1, new DashStyle([4, 3], 0));
             var fill = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
 

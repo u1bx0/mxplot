@@ -84,6 +84,18 @@ namespace MxPlot.UI.Avalonia.Views
         }
         private readonly FitSettings _fitSettings = new();
 
+        // ── Peak width state ──────────────────────────────────────────────────
+        private CheckBox? _peakWidthToggle;
+        // Index of the series measured; clamped to the available series when measuring.
+        private int _peakWidthSeriesIndex;
+        private PeakWidthInterpolation _peakWidthInterpolation = PeakWidthInterpolation.Linear;
+        private PeakWidthBaseline _peakWidthBaseline = PeakWidthBaseline.RangeMinimum;
+        private StackPanel _peakWidthStyleSection = null!;
+
+        // The Info panel shows one block per analysis that is on.
+        private string _fitInfo = "";
+        private string _peakWidthInfo = "";
+
         private LevenbergMarquardtSolver.FitResult? _lastFit;
         // Refreshes the fitted values shown in the parameters flyout; set only while that flyout is open.
         private Action? _refreshFitParameterValues;
@@ -205,6 +217,8 @@ namespace MxPlot.UI.Avalonia.Views
             {
                 RebuildDataVisibilityControls();
                 RebuildStyleControls();
+                // The Info panel names the target series.
+                RunRangeAnalyses();
             });
             RebuildDataVisibilityControls();
             RebuildStyleControls();
@@ -673,9 +687,11 @@ namespace MxPlot.UI.Avalonia.Views
             fontSection.Children.Add(fontRowCtrl);
             fontSection.Children.Add(axisRowCtrl);
 
+            _peakWidthStyleSection = new StackPanel { Spacing = 1, IsVisible = false };
             menuItems.Children.Add(ControlFactory.MakeMenuGroup("Style", [
                 _plotStyleContainer,
                 _fitStyleSection,
+                _peakWidthStyleSection,
             ], out var setStyleExpanded, icon: MenuIcons.Palette, initiallyExpanded: false));
             AddRail("Style", MenuIcons.Palette, setStyleExpanded);
             menuItems.Children.Add(ControlFactory.MakeMenuGroup("Property", [
@@ -731,38 +747,63 @@ namespace MxPlot.UI.Avalonia.Views
                 }
             };
             fitterRow.IsEnabled = (fitCurveChk.IsChecked == true);
-            // Dragging a range marker refits as it moves.
-            Plot.FitRangeChanged += (_, _) =>
-            {
-                if (fitCurveChk.IsChecked == true) RunFit();
-            };
+            // Dragging a range marker updates the analyses as it moves.
+            Plot.FitRangeChanged += (_, _) => RunRangeAnalyses();
             fitCurveChk.IsCheckedChanged += (_, _) =>
             {
                 fitterRow.IsEnabled = (fitCurveChk.IsChecked == true);
-                Plot.ShowFitRangeMarkers = fitCurveChk.IsChecked == true;
                 if (fitCurveChk.IsChecked == true)
                 {
+                    UpdateRangeMarkers();
                     RunFit();
                     BuildFitStyleSection();
                 }
                 else
                 {
-                    
+                    _lastFit = null;
                     Plot.SetFitOverlay(null);
-                    ClearInfo();
                     _fitStyleSection.IsVisible = false;
-                    if (_showInfo) ToggleInfoPanel();
+                    _fitInfo = "";
+                    UpdateRangeMarkers();
+                    ShowAnalysisInfo();
                 }
             };
+
+            var peakWidthChk = ControlFactory.MakeCheckBox("Peak width", hint: "Measure the full width at half maximum of the highest point");
+            peakWidthChk.Margin = new Thickness(26, 1, 6, -7);
+            var peakContent = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            peakContent.Children.Add(new TextBlock { Text = "Peak width", VerticalAlignment = VerticalAlignment.Center });
+            peakContent.Children.Add(BuildPeakWidthSettingsButton());
+            peakWidthChk.Content = peakContent;
+            _peakWidthToggle = peakWidthChk;
+            peakWidthChk.IsCheckedChanged += (_, _) =>
+            {
+                if (peakWidthChk.IsChecked == true)
+                {
+                    UpdateRangeMarkers();
+                    RunPeakWidth();
+                    BuildPeakWidthStyleSection();
+                }
+                else
+                {
+                    Plot.PeakWidthMark = null;
+                    _peakWidthStyleSection.IsVisible = false;
+                    _peakWidthInfo = "";
+                    UpdateRangeMarkers();
+                    ShowAnalysisInfo();
+                }
+            };
+
             // DataChanged fires on SetData / UpdatePoints / UpdatePointsAndFit — covers all data update paths
             Plot.DataChanged += (_, _) =>
             {
-                if (fitCurveChk.IsChecked == true)
-                    Dispatcher.UIThread.Post(RunFit);
+                if (fitCurveChk.IsChecked == true || peakWidthChk.IsChecked == true)
+                    Dispatcher.UIThread.Post(RunRangeAnalyses);
             };
             menuItems.Children.Add(ControlFactory.MakeMenuGroup("Analyze", [
                 fitCurveChk,
                 fitterRow,
+                peakWidthChk,
             ],
             out var setAnalyzeExpanded,
             icon: MenuIcons.Magnify, initiallyExpanded: false
@@ -933,7 +974,7 @@ namespace MxPlot.UI.Avalonia.Views
                 Margin = new Thickness(10, 4, 6, 0),
                 Opacity = 0.75,
             });
-            var colorSwatch = MakeFitColorSwatch(Plot.FitOverlayColor);
+            var colorSwatch = MakeSwatch(Plot.FitOverlayColor, c => Plot.SetFitOverlayStyle(c, Plot.FitOverlayLineWidth));
             var widthNud = ControlFactory.MakeNumericUpDown((decimal)Plot.FitOverlayLineWidth, 0.5m, 5m, 0.5m);
             widthNud.ValueChanged += (_, _) =>
             {
@@ -947,7 +988,7 @@ namespace MxPlot.UI.Avalonia.Views
             _fitStyleSection.IsVisible = true;
         }
 
-        private Button MakeFitColorSwatch(Color initialColor)
+        private Button MakeSwatch(Color initialColor, Action<Color> apply)
         {
             var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
             var swatch = new Button
@@ -961,7 +1002,7 @@ namespace MxPlot.UI.Avalonia.Views
             void Apply(Color c)
             {
                 swatch.Background = new SolidColorBrush(c);
-                Plot.SetFitOverlayStyle(c, Plot.FitOverlayLineWidth);
+                apply(c);
                 flyout.Hide();
             }
             var grid = new UniformGrid { Columns = 8 };
@@ -1052,8 +1093,16 @@ namespace MxPlot.UI.Avalonia.Views
             pointsRow.Children.Add(autoChk);
             panel.Children.Add(pointsRow);
 
-            // ── Fit range (X). Empty = from the first / up to the last point. The same range is
-            //    set by dragging the diamond markers in the plot.
+            AddRangeControls(panel);
+        }
+
+        /// <summary>
+        /// Appends the X range editor to a settings flyout. Fit curve and Peak width share the range,
+        /// which is also set by dragging the diamond markers in the plot. An empty box means up to the
+        /// end of the data.
+        /// </summary>
+        private void AddRangeControls(StackPanel panel)
+        {
             TextBox MakeRangeBox(double? value, string watermark, string tip)
             {
                 var box = new TextBox
@@ -1075,24 +1124,20 @@ namespace MxPlot.UI.Avalonia.Views
                 value = d;
                 return true;
             }
-            void RefitIfOn()
-            {
-                if (_fitCurveToggle?.IsChecked == true) RunFit();
-            }
 
-            var startBox = MakeRangeBox(Plot.FitRangeStart, "first", "Start of the fitted X range. Empty: from the first point.");
-            var endBox = MakeRangeBox(Plot.FitRangeEnd, "last", "End of the fitted X range. Empty: up to the last point.");
+            var startBox = MakeRangeBox(Plot.FitRangeStart, "first", "Start of the analyzed X range. Empty: from the first point.");
+            var endBox = MakeRangeBox(Plot.FitRangeEnd, "last", "End of the analyzed X range. Empty: up to the last point.");
             void ApplyStart()
             {
                 if (!TryParseRangeEnd(startBox.Text, out var v)) return;
                 Plot.FitRangeStart = v;
-                RefitIfOn();
+                RunRangeAnalyses();
             }
             void ApplyEnd()
             {
                 if (!TryParseRangeEnd(endBox.Text, out var v)) return;
                 Plot.FitRangeEnd = v;
-                RefitIfOn();
+                RunRangeAnalyses();
             }
             startBox.LostFocus += (_, _) => ApplyStart();
             startBox.KeyDown += (_, e) => { if (e.Key == Key.Return) ApplyStart(); };
@@ -1110,16 +1155,113 @@ namespace MxPlot.UI.Avalonia.Views
                 Plot.FitRangeEnd = null;
                 startBox.Text = "";
                 endBox.Text = "";
-                RefitIfOn();
+                RunRangeAnalyses();
             };
 
-            panel.Children.Add(new TextBlock { Text = "Fit range (X)", FontSize = 11, Opacity = 0.75, Margin = new Thickness(0, 4, 0, 0) });
+            panel.Children.Add(new TextBlock { Text = "Range (X)", FontSize = 11, Opacity = 0.75, Margin = new Thickness(0, 4, 0, 0) });
             var rangeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
             rangeRow.Children.Add(startBox);
             rangeRow.Children.Add(new TextBlock { Text = "–", FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
             rangeRow.Children.Add(endBox);
             panel.Children.Add(rangeRow);
             panel.Children.Add(resetBtn);
+        }
+
+        private Button BuildPeakWidthSettingsButton()
+        {
+            var panel = new StackPanel { Spacing = 4, Margin = new Thickness(2) };
+            var flyout = new Flyout { Content = panel };
+            flyout.Opening += (_, _) => RebuildPeakWidthSettingsPanel(panel);
+
+            var btn = new Button
+            {
+                Content = new PathIcon { Data = MenuIcons.Gear, Width = 13, Height = 13 },
+                Padding = new Thickness(1),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Width = 20,
+                Height = 20,
+                MinWidth = 0,
+                MinHeight = 0,
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Flyout = flyout,
+            };
+            ToolTip.SetTip(btn, "Peak width settings");
+            return btn;
+        }
+
+        private void RebuildPeakWidthSettingsPanel(StackPanel panel)
+        {
+            panel.Children.Clear();
+            var series = Plot.Series;
+
+            ComboBox MakeCombo(string label, IReadOnlyList<string> items, int selected, Action<int> apply)
+            {
+                var combo = new ComboBox
+                {
+                    Width = 140,
+                    Height = 20,
+                    MinHeight = 0,
+                    FontSize = 11,
+                    Padding = new Thickness(4, 0),
+                };
+                foreach (var item in items) combo.Items.Add(item);
+                combo.SelectedIndex = selected;
+                combo.SelectionChanged += (_, _) =>
+                {
+                    if (combo.SelectedIndex < 0) return;
+                    apply(combo.SelectedIndex);
+                    RunRangeAnalyses();
+                };
+                panel.Children.Add(new TextBlock { Text = label, FontSize = 11, Opacity = 0.75 });
+                panel.Children.Add(combo);
+                return combo;
+            }
+
+            MakeCombo("Target series",
+                series.Select((s, i) => s.Name.Length > 0 ? s.Name : $"Series {i + 1}").ToList(),
+                series.Count == 0 ? -1 : Math.Min(_peakWidthSeriesIndex, series.Count - 1),
+                i => _peakWidthSeriesIndex = i);
+            // The items follow the order of the enum values.
+            MakeCombo("Interpolation", ["Linear", "Nearest"], (int)_peakWidthInterpolation,
+                i => _peakWidthInterpolation = (PeakWidthInterpolation)i);
+            MakeCombo("Baseline", ["Range minimum", "Zero"], (int)_peakWidthBaseline,
+                i => _peakWidthBaseline = (PeakWidthBaseline)i);
+            AddRangeControls(panel);
+        }
+
+        private void BuildPeakWidthStyleSection()
+        {
+            _peakWidthStyleSection.Children.Clear();
+            _peakWidthStyleSection.Children.Add(new Border
+            {
+                Height = 1, Margin = new Thickness(6, 3, 6, 0),
+                Background = new SolidColorBrush(Color.FromArgb(60, 128, 128, 128)),
+            });
+            _peakWidthStyleSection.Children.Add(new TextBlock
+            {
+                Text = "Peak width",
+                FontSize = 11,
+                Margin = new Thickness(10, 4, 6, 0),
+                Opacity = 0.75,
+            });
+            var colorSwatch = MakeSwatch(Plot.PeakWidthColor, c =>
+            {
+                Plot.SetPeakWidthStyle(c, Plot.PeakWidthLineWidth);
+                UpdateRangeMarkers();
+            });
+            var widthNud = ControlFactory.MakeNumericUpDown((decimal)Plot.PeakWidthLineWidth, 0.5m, 5m, 0.5m);
+            widthNud.ValueChanged += (_, _) =>
+            {
+                if (widthNud.Value is { } v) Plot.SetPeakWidthStyle(Plot.PeakWidthColor, (double)v);
+            };
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(10, 2, 6, 3) };
+            row.Children.Add(colorSwatch);
+            row.Children.Add(widthNud);
+            row.Children.Add(new TextBlock { Text = "px", FontSize = 10, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.6 });
+            _peakWidthStyleSection.Children.Add(row);
+            _peakWidthStyleSection.IsVisible = true;
         }
 
         /// <summary>
@@ -1283,9 +1425,7 @@ namespace MxPlot.UI.Avalonia.Views
             int seriesIndex = Math.Min(_fitSettings.SeriesIndex, series.Count - 1);
             var fixedValues = _fitSettings.FixedFor(_activeFitter);
             int minPoints = LevenbergMarquardtSolver.MinimumPoints(_activeFitter, fixedValues);
-            // The range markers sit on the fitted series and leave it as many points as the fit needs.
-            Plot.FitSeriesIndex = Math.Max(seriesIndex, 0);
-            Plot.FitMinimumPoints = minPoints;
+            UpdateRangeMarkers();
             if (seriesIndex < 0)
             {
                 _lastFit = null;
@@ -1293,25 +1433,17 @@ namespace MxPlot.UI.Avalonia.Views
                 return;
             }
 
-            // Only the points inside the fit range are fitted; an end left unset follows the data.
-            IReadOnlyList<(double X, double Y)> pts = series[seriesIndex].Points;
+            var pts = PointsInRange(series[seriesIndex]);
             bool ranged = Plot.FitRangeStart != null || Plot.FitRangeEnd != null;
-            if (ranged)
-            {
-                double lo = Plot.FitRangeStart ?? double.NegativeInfinity;
-                double hi = Plot.FitRangeEnd ?? double.PositiveInfinity;
-                pts = pts.Where(p => p.X >= lo && p.X <= hi).ToList();
-            }
 
             if (pts.Count < minPoints)
             {
                 _lastFit = null;
                 Plot.SetFitOverlay(null);
-                if (ranged)
-                {
-                    InfoText = $"The fit range holds {pts.Count} point(s); {_activeFitter.Name} needs at least {minPoints}.";
-                    if (!_showInfo) ToggleInfoPanel();
-                }
+                _fitInfo = ranged
+                    ? FitMessage(seriesIndex, $"The range holds {pts.Count} point(s); {_activeFitter.Name} needs at least {minPoints}.")
+                    : "";
+                ShowAnalysisInfo();
                 return;
             }
 
@@ -1321,8 +1453,8 @@ namespace MxPlot.UI.Avalonia.Views
             {
                 _lastFit = null;
                 Plot.SetFitOverlay(null);
-                InfoText = $"{_activeFitter.Name} fit failed:\n{result.Error}";
-                if (!_showInfo) ToggleInfoPanel();
+                _fitInfo = FitMessage(seriesIndex, $"Fit failed:\n{result.Error}");
+                ShowAnalysisInfo();
                 return;
             }
 
@@ -1335,8 +1467,91 @@ namespace MxPlot.UI.Avalonia.Views
 
             //string unit = Plot.XLabel ?? "";
             string unit = ""; //Currently, we don't have a way to get the unit from the plot, so we'll leave it empty for now.
-            InfoText = result.FormatInfo(unit);
-            if (!_showInfo) ToggleInfoPanel();
+            _fitInfo = result.FormatInfo(unit, SeriesLabel(seriesIndex));
+            ShowAnalysisInfo();
+        }
+
+        // ── Analyses sharing the X range ──────────────────────────────────────
+
+        /// <summary>The points of <paramref name="series"/> inside the X range; an end left unset follows the data.</summary>
+        private IReadOnlyList<(double X, double Y)> PointsInRange(PlotSeries series)
+        {
+            if (Plot.FitRangeStart == null && Plot.FitRangeEnd == null) return series.Points;
+            double lo = Plot.FitRangeStart ?? double.NegativeInfinity;
+            double hi = Plot.FitRangeEnd ?? double.PositiveInfinity;
+            return series.Points.Where(p => p.X >= lo && p.X <= hi).ToList();
+        }
+
+        private void RunRangeAnalyses()
+        {
+            if (_fitCurveToggle?.IsChecked == true) RunFit();
+            if (_peakWidthToggle?.IsChecked == true) RunPeakWidth();
+        }
+
+        /// <summary>
+        /// Shows the range markers while an analysis is on. They sit on the fitted series, or on the
+        /// measured one when only Peak width is on, and leave as many points as that analysis needs.
+        /// </summary>
+        private void UpdateRangeMarkers()
+        {
+            bool fit = _fitCurveToggle?.IsChecked == true && _activeFitter != null;
+            bool width = _peakWidthToggle?.IsChecked == true;
+            if (fit)
+            {
+                Plot.FitSeriesIndex = _fitSettings.SeriesIndex;
+                Plot.FitMinimumPoints = LevenbergMarquardtSolver.MinimumPoints(_activeFitter!, _fitSettings.FixedFor(_activeFitter!));
+                Plot.FitRangeMarkerColor = null;
+            }
+            else if (width)
+            {
+                Plot.FitSeriesIndex = _peakWidthSeriesIndex;
+                Plot.FitMinimumPoints = PeakWidth.MinimumPoints;
+                Plot.FitRangeMarkerColor = Plot.PeakWidthColor;
+            }
+            Plot.ShowFitRangeMarkers = fit || width;
+        }
+
+        private void RunPeakWidth()
+        {
+            UpdateRangeMarkers();
+            var series = Plot.Series;
+            int index = Math.Min(_peakWidthSeriesIndex, series.Count - 1);
+            if (index < 0)
+            {
+                Plot.PeakWidthMark = null;
+                _peakWidthInfo = "";
+                ShowAnalysisInfo();
+                return;
+            }
+
+            bool found = PeakWidth.TryMeasure(PointsInRange(series[index]), _peakWidthInterpolation,
+                _peakWidthBaseline, out var result, out string error);
+            Plot.PeakWidthMark = found ? (result!.Left, result.Right, result.Level) : null;
+
+            _peakWidthInfo = $"── Peak width (FWHM) ──────\nTarget: {SeriesLabel(index)}\n"
+                + (found ? result!.FormatInfo() : error);
+            ShowAnalysisInfo();
+        }
+
+        /// <summary>The name of a series, or its number when it has none.</summary>
+        private string SeriesLabel(int index)
+        {
+            string name = Plot.Series[index].Name;
+            return name.Length > 0 ? name : $"Series {index + 1}";
+        }
+
+        /// <summary>A fit block that holds a message in place of a result, under the same heading.</summary>
+        private string FitMessage(int seriesIndex, string message) =>
+            $"── {_activeFitter!.Name} fit ──────\nTarget: {SeriesLabel(seriesIndex)}\n{message}";
+
+        /// <summary>
+        /// Puts the blocks of the analyses that are on into the info panel and opens it, or clears and
+        /// closes it when there is nothing to show.
+        /// </summary>
+        private void ShowAnalysisInfo()
+        {
+            InfoText = string.Join("\n\n", new[] { _fitInfo, _peakWidthInfo }.Where(t => t.Length > 0));
+            if (InfoText.Length > 0 != _showInfo) ToggleInfoPanel();
         }
 
         private async Task OnSaveAsAsync()

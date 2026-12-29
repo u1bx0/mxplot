@@ -148,7 +148,7 @@ namespace MxPlot.Core.IO
         protected readonly Dictionary<T[], int> _keyToIndexMap;
 
         // When true, each frame is flipped vertically as it is decoded
-        // (for formats whose pixel origin is at the bottom-left instead of the top-left).
+        // (for formats such as TIFF whose pixel origin is at the top-left, while MatrixData uses bottom-left).
         protected readonly bool _isYFlipped;
 
         // True when the source file's byte order differs from the host's, so raw MMF reads
@@ -175,7 +175,7 @@ namespace MxPlot.Core.IO
         /// Each inner array corresponds to the physical layout of a specific frame in the file.</param>
         /// <param name="bytesCounts">A jagged array representing the data size (in bytes) for each virtual frame,
         /// matching the structure of <paramref name="offsets"/>.</param>
-        /// <param name="isYFlipped">Indicates whether the Y-axis of the frames should be flipped during access. This is relevant for certain image formats where the origin is at the bottom-left instead of the top-left.</param>
+        /// <param name="isYFlipped">Indicates whether the Y-axis of the frames should be flipped during access. Pass true for formats such as TIFF whose origin is at the top-left, because MatrixData uses a bottom-left origin.</param>
         /// <param name="isBigEndian">Whether the source file's multi-byte samples are stored big-endian. Pass the
         /// actual property of the file (e.g. a TIFF reader's own byte-order flag) -- not a swap decision; the
         /// class compares it against the host's actual byte order itself. Irrelevant for <see cref="byte"/>/<see
@@ -358,6 +358,75 @@ namespace MxPlot.Core.IO
         protected override T[]? ReadFrame(int index, CancellationToken ct)
         {
             return ReadStripsFromMMF(index, ct);
+        }
+
+        /// <summary>
+        /// Reads the rectangle straight from the mapped file: only the requested elements are touched, and no frame
+        /// array is created. Rows follow the same strip walk, Y-flip and byte-order rules as <see cref="ReadFrame"/>,
+        /// and rows that belong to an absent strip (offset or byte count 0) are zero. Declines (returns false)
+        /// when the layout is not made of whole rows, or when the frame size does not match this source.
+        /// </summary>
+        protected override unsafe bool ReadRegion(int frameIndex, int frameWidth, int frameHeight, PixelRegion region, Span<T> dst)
+        {
+            var accessor = _accessor;
+            if (accessor == null || frameWidth != _width || frameHeight != _height) return false;
+
+            long[] stripOffsets = _offsets[frameIndex];
+            long[] stripByteCounts = _byteCounts[frameIndex];
+            int sizeOfT = Unsafe.SizeOf<T>();
+            long rowBytes = (long)_width * sizeOfT;
+            for (int i = 0; i < stripByteCounts.Length; i++)
+            {
+                if (stripOffsets[i] != 0 && stripByteCounts[i] % rowBytes != 0) return false;
+            }
+
+            // The requested rows, as rows of the file (the file is stored top row first when Y is flipped).
+            int firstFileRow = _isYFlipped ? _height - (region.Y + region.Height) : region.Y;
+            int lastFileRow = firstFileRow + region.Height - 1;
+            long copyBytes = (long)region.Width * sizeOfT;
+
+            var target = dst.Slice(0, region.Count);
+            target.Clear();
+
+            var handle = accessor.SafeMemoryMappedViewHandle;
+            byte* pBase = null;
+            try
+            {
+                handle.AcquirePointer(ref pBase);
+                fixed (T* pDest = target)
+                {
+                    int fileRow = 0; // first file row of the current strip; absent strips do not advance it
+                    for (int i = 0; i < stripOffsets.Length && fileRow <= lastFileRow; i++)
+                    {
+                        long offset = stripOffsets[i];
+                        long byteCount = stripByteCounts[i];
+                        if (offset == 0 || byteCount == 0) continue;
+
+                        int rowsInStrip = Math.Min((int)(byteCount / rowBytes), _height - fileRow);
+                        int lo = Math.Max(fileRow, firstFileRow);
+                        int hi = Math.Min(fileRow + rowsInStrip - 1, lastFileRow);
+                        for (int f = lo; f <= hi; f++)
+                        {
+                            int destRow = (_isYFlipped ? _height - 1 - f : f) - region.Y;
+                            byte* pSrc = pBase + offset + (long)(f - fileRow) * rowBytes + (long)region.X * sizeOfT;
+                            T* pDst = pDest + (long)destRow * region.Width;
+                            if (region.Width == 1)
+                                *pDst = Unsafe.ReadUnaligned<T>(pSrc);
+                            else
+                                Buffer.MemoryCopy(pSrc, pDst, copyBytes, copyBytes);
+                        }
+                        fileRow += rowsInStrip;
+                    }
+                }
+            }
+            finally
+            {
+                if (pBase != null) handle.ReleasePointer();
+            }
+
+            if (_needsByteSwap)
+                SwapEndiannessInPlace(target);
+            return true;
         }
 
         private unsafe T[]? ReadStripsFromMMF(int frameIndex, CancellationToken ct)

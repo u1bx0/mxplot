@@ -27,7 +27,7 @@ namespace MxPlot.UI.Avalonia.Views
         private void InvokeCropTool()
         {
             // Toggle off: Leader crop active → cancel and notify follower windows
-            if (_activeTool is CropTool { Role: CropRole.Leader })
+            if (_activeTool is CropTool)
             {
                 _activeTool.Dispose();
                 _activeTool = null;
@@ -36,10 +36,10 @@ namespace MxPlot.UI.Avalonia.Views
             }
 
             // Follower mode: user cannot start a new crop manually while controlled by the leader
-            if (_activeTool is CropTool { Role: CropRole.Follower })
+            if (_activeTool is CropSyncedTool)
                 return;
 
-            var crop = new CropTool(CropRole.Leader) { IsReplaceDataBlocked = IsReplaceDataBlocked };
+            var crop = new CropTool { IsReplaceDataBlocked = IsReplaceDataBlocked };
             if (_lastCropBounds is { } lb)
                 crop.InitialLeaderBounds = lb;
             crop.RoiBoundsChanged += OnCropRoiBoundsChanged;
@@ -339,7 +339,7 @@ namespace MxPlot.UI.Avalonia.Views
         /// </summary>
         internal void SyncApplyCropStart(CropRoiBounds bounds)
         {
-            var crop = new CropTool(CropRole.Follower) { InitialBounds = bounds };
+            var crop = new CropSyncedTool(bounds);
             crop.Completed += OnSyncedCropCompleted;
             InvokeTool(crop);
         }
@@ -350,7 +350,7 @@ namespace MxPlot.UI.Avalonia.Views
         /// </summary>
         internal void SyncApplyCropRoiChanged(CropRoiBounds bounds)
         {
-            if (_activeTool is CropTool { Role: CropRole.Follower } crop)
+            if (_activeTool is CropSyncedTool crop)
                 crop.SyncUpdateLeaderBounds(bounds);
         }
 
@@ -360,7 +360,7 @@ namespace MxPlot.UI.Avalonia.Views
         /// </summary>
         internal void SyncApplyCropExecute(CropRoiBounds finalLeaderBounds)
         {
-            if (_activeTool is CropTool { Role: CropRole.Follower } crop)
+            if (_activeTool is CropSyncedTool crop)
             {
                 crop.ReplaceData = finalLeaderBounds.ReplaceData;
                 crop.ThisFrameOnly = finalLeaderBounds.ThisFrameOnly;
@@ -373,27 +373,29 @@ namespace MxPlot.UI.Avalonia.Views
         /// <summary>Cancels the follower crop action on this window.</summary>
         internal void SyncApplyCropCancel()
         {
-            if (_activeTool is CropTool { Role: CropRole.Follower } crop)
+            if (_activeTool is CropSyncedTool crop)
                 crop.ForceCancel();
         }
 
         /// <summary>
-        /// Cancels any active <see cref="CropTool"/> regardless of role.
+        /// Cancels an active crop, whether this window started it or is synced to one.
         /// Used when the sync group is dissolved (Unsync or member window closed) while a
-        /// Sync Crop is in progress, to avoid orphaned Leader or Follower ROI panels.
+        /// Sync Crop is in progress, to avoid orphaned ROI panels.
         /// </summary>
         internal void CancelActiveCropAction()
         {
             if (_activeTool is CropTool crop)
                 crop.ForceCancel();
+            else if (_activeTool is CropSyncedTool synced)
+                synced.ForceCancel();
         }
 
-        /// <summary><c>true</c> when a <see cref="CropTool"/> (any role) is currently active.</summary>
-        internal bool HasActiveCropTool => _activeTool is CropTool;
+        /// <summary><c>true</c> while a crop is active, whether started here or synced.</summary>
+        internal bool HasActiveCropTool => _activeTool is CropTool or CropSyncedTool;
 
         private async void OnSyncedCropCompleted(object? sender, IMatrixData? _)
         {
-            if (sender is not CropTool crop) return;
+            if (sender is not CropSyncedTool crop) return;
             crop.Completed -= OnSyncedCropCompleted;
             _activeTool = null;
 

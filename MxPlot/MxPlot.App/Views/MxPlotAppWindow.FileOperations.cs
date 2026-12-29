@@ -2,8 +2,10 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using MxPlot.App.Services;
+using MxPlot.App.ViewModels;
 using MxPlot.Core.IO.Formats;
 using MxPlot.Extensions.Images;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -31,6 +33,9 @@ namespace MxPlot.App.Views
         /// <summary>
         /// Places a newly created plot window in the wider side of the screen relative to
         /// this dashboard window, with a cascade offset so multiple windows don't stack exactly.
+        /// When there is no managed window yet and overlap avoidance is enabled, the dashboard
+        /// first moves to the left edge of the working area (keeping its height), so that the
+        /// new window and the following ones open to its right.
         /// </summary>
         private void PositionNewWindow(Window window, int windowIndex)
         {
@@ -46,6 +51,9 @@ namespace MxPlot.App.Views
 
             double sc = screen.Scaling;
             var wb = screen.WorkingArea;
+
+            if (windowIndex == 0 && ViewModel.IsAvoidWindowOverlapEnabled && WindowState == WindowState.Normal)
+                MxPlotAppViewModel.MoveDashboardToLeftEdge(this, screen);
 
             // Convert everything to DIPs for easy arithmetic.
             var screenRect = new Rect(wb.X / sc, wb.Y / sc, wb.Width / sc, wb.Height / sc);
@@ -90,6 +98,7 @@ namespace MxPlot.App.Views
 
             var fileTypes = new List<FilePickerFileType> { allSupported };
             fileTypes.AddRange(perFormat);
+            fileTypes.Add(FilePickerFileTypes.All);
 
             var files = await WithTopmostSuspended(() =>
                 StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -132,6 +141,30 @@ namespace MxPlot.App.Views
 
             return await WithTopmostSuspended(() =>
                 LoadingModeDialog.ShowAsync(this, Path.GetFileName(path), fileInfo.Length));
+        }
+
+        /// <summary>
+        /// For a file no registered reader matches: if its content is a table of numbers in text form,
+        /// asks the user whether to open it as such. Returns null if the user cancels.
+        /// </summary>
+        /// <exception cref="NotSupportedException">The file is not a text table.</exception>
+        internal async Task<IMatrixDataReader?> ResolveTextReaderAsync(string path)
+        {
+            var (lines, detected) = await Task.Run(() =>
+            {
+                var sample = CsvLayout.ReadSample(path);
+                return (sample, sample == null ? null : CsvLayout.Detect(sample));
+            });
+            if (lines == null || detected == null)
+            {
+                var extension = Path.GetExtension(path);
+                var type = extension.Length > 0 ? $"'{extension}' is not a supported file type" : "The file type is unknown";
+                throw new NotSupportedException($"{type}, and the content is not a table of numbers.");
+            }
+
+            var layout = await WithTopmostSuspended(() =>
+                TextDataDialog.ShowAsync(this, Path.GetFileName(path), lines, detected));
+            return layout == null ? null : new CsvFormat { Layout = layout };
         }
 
         /// <summary>

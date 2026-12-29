@@ -45,6 +45,8 @@ with any version. Write such a thing as a feature.
 
 ## 3. File Format Extension
 
+For the framework these formats plug into, see the [File I/O Guide](./FileIO_Guide.md).
+
 ### 3.1 Overview
 
 The most portable extension point. Only a reference to `MxPlot.Core` is required,
@@ -127,7 +129,7 @@ before header parsing, the convention is to **report the total count once as a n
 |---|---|---|
 | Once before the loop | `-totalFrames` (negative) | Declare total frame count |
 | After each frame | `i` (0-based) | Frame i+1 complete |
-| After completion (optional) | `totalFrames` | UI ignores (cleared in finally) |
+| After completion (optional) | `totalFrames` | No further effect: the UI shows "finishing…" from the last frame until the operation returns |
 
 ```csharp
 public sealed class ZarrFormat : IMatrixDataReader, IProgressReportable

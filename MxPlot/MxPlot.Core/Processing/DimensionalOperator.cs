@@ -47,13 +47,14 @@ namespace MxPlot.Core.Processing
                 ? TransposeVirtual(src, srcW, srcH, newW, newH, frameCount, progress, cancellationToken)
                 : TransposeInMemory(src, srcW, srcH, newW, newH, frameCount, progress, cancellationToken);
 
+            // Dimensions (Channel/Z/Time/...) and Metadata are unaffected by an XY-only transpose;
+            // copyScale: false because the scale is swapped, not a plain copy of src's.
+            result.CopyPropertiesFrom(src, copyScale: false);
             // Swap physical scale and units: src.XMin -> result.YMin, src.YUnit -> result.XUnit.
+            // After CopyPropertiesFrom, which copies the units as they are.
             result.SetXYScale(src.YMin, src.YMax, src.XMin, src.XMax);
             result.XUnit = src.YUnit;
             result.YUnit = src.XUnit;
-            // Dimensions (Channel/Z/Time/...) and Metadata are unaffected by an XY-only transpose;
-            // copyScale: false because the scale above is swapped, not a plain copy of src's.
-            result.CopyPropertiesFrom(src, copyScale: false);
 
             return result;
         }

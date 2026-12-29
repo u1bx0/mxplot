@@ -259,9 +259,12 @@ namespace MxPlot.UI.Avalonia.Views
         /// Destination file path, or <c>null</c> to open the Save File picker dialog.
         /// </param>
         /// <param name="ct">Cancellation token passed to the background save task.</param>
-        public async Task SaveAsAsync(string? path = null, CancellationToken ct = default)
+        public Task SaveAsAsync(string? path = null, CancellationToken ct = default) => TrySaveAsAsync(path, ct);
+
+        // SaveAsAsync, returning whether the file was written.
+        private async Task<bool> TrySaveAsAsync(string? path, CancellationToken ct = default)
         {
-            if (_currentData == null) return;
+            if (_currentData == null) return false;
 
             if (path == null)
             {
@@ -290,10 +293,10 @@ namespace MxPlot.UI.Avalonia.Views
                     SuggestedFileName = suggestedName,
                     FileTypeChoices = fileTypes,
                 });
-                if (file == null) return;
+                if (file == null) return false;
 
                 path = file.TryGetLocalPath();
-                if (string.IsNullOrEmpty(path)) return;
+                if (string.IsNullOrEmpty(path)) return false;
             }
 
             // ── Common save logic (dialog path or caller-supplied path) ────────────
@@ -304,7 +307,7 @@ namespace MxPlot.UI.Avalonia.Views
             {
                 await ShowMessageDialogAsync("Unsupported Format",
                     $"No writer registered for '{Path.GetExtension(path)}'.");
-                return;
+                return false;
             }
 
             // OME-TIFF uses ".ome" as a short dialog alias but the writer always
@@ -316,7 +319,19 @@ namespace MxPlot.UI.Avalonia.Views
             {
                 if (!await ShowConfirmDialogAsync("Overwrite File?",
                         $"'{Path.GetFileName(path)}' already exists.\nDo you want to overwrite it?"))
-                    return;
+                    return false;
+            }
+
+            // Asked after every dialog, right before the write, so that the answer is still valid.
+            var targets = SaveEventTargets();
+            var saving = new SavingEventArgs(path);
+            foreach (var target in targets)
+                target.Saving?.Invoke(this, saving);
+            if (saving.Cancel)
+            {
+                if (!string.IsNullOrEmpty(saving.Reason))
+                    await ShowMessageDialogAsync("Cannot Save", saving.Reason);
+                return false;
             }
 
             if (_currentData.IsVirtual && writer is ICompressible compressible)
@@ -324,6 +339,8 @@ namespace MxPlot.UI.Avalonia.Views
 
             var progress = BeginProgress($"Saving {Path.GetFileName(path)}…", blockInput: true);
             var savedTitle = Title;
+            Exception? error = null;
+            BeginSave();
 
             try
             {
@@ -350,19 +367,77 @@ namespace MxPlot.UI.Avalonia.Views
                     UpdateScaleRevertButton();
                 }
             }
-            catch (OperationCanceledException)
-            {
-                Title = savedTitle;
-            }
             catch (Exception ex)
             {
                 Title = savedTitle;
-                await ShowMessageDialogAsync("Save Failed", ex.Message);
+                error = ex;
             }
             finally
             {
+                EndSave();
+                _saveInProgressNotice?.Close();
                 EndProgress();
             }
+
+            var saved = new SavedEventArgs(path, error);
+            foreach (var target in targets)
+                target.Saved?.Invoke(this, saved);
+
+            if (error is not null and not OperationCanceledException)
+                await ShowMessageDialogAsync("Save Failed", $"Could not save '{Path.GetFileName(path)}'.\n{error.Message}");
+            return error == null;
+        }
+
+        private Window? _saveInProgressNotice;
+
+        /// <summary>
+        /// Tells the user why the window did not close. The notice goes away by itself when the save ends.
+        /// </summary>
+        private void ShowSaveInProgressNotice()
+        {
+            if (_saveInProgressNotice != null)
+            {
+                _saveInProgressNotice.Activate();
+                return;
+            }
+
+            // The file may be written by a linked child window, whose own save closes the notice shown there.
+            if (_savesInProgress == 0)
+            {
+                _linkedChildren.FirstOrDefault(child => child.IsSaving)?.ShowSaveInProgressNotice();
+                return;
+            }
+
+            var closeAnyway = new Button { Content = "Close Anyway", Margin = new Thickness(0, 0, 8, 0) };
+            var notice = CreateMessageDialog("Save in Progress",
+                "This window is still saving a file.\nIf you close it now, the file may be left incomplete.",
+                "Keep Waiting", closeAnyway);
+            closeAnyway.Click += (_, _) =>
+            {
+                notice.Close();
+                AllowCloseWhileSaving = true;
+                Close();
+                if (!_isClosed) AllowCloseWhileSaving = false; // a host's Closing handler kept it open
+            };
+            notice.Closed += (_, _) => _saveInProgressNotice = null;
+            _saveInProgressNotice = notice;
+            _ = ShowDialogSafelyAsync(notice);
+        }
+
+        /// <summary>
+        /// Shows <paramref name="dialog"/> modally on this window, or as a window of its own when this
+        /// window is closed or hidden and therefore cannot own a dialog. Completes when it is closed.
+        /// </summary>
+        private Task ShowDialogSafelyAsync(Window dialog)
+        {
+            if (!_isClosed && IsVisible)
+                return dialog.ShowDialog(this);
+
+            var closed = new TaskCompletionSource();
+            dialog.Closed += (_, _) => closed.TrySetResult();
+            dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            dialog.Show();
+            return closed.Task;
         }
 
         /// <summary>
@@ -455,16 +530,31 @@ namespace MxPlot.UI.Avalonia.Views
         private async Task DuplicateWindowAsync() => await DuplicateAsync(show: true);
 
         /// <summary>Shows a message dialog with an OK button.</summary>
-        private async Task ShowMessageDialogAsync(string title, string message)
+        private Task ShowMessageDialogAsync(string title, string message)
+            => ShowDialogSafelyAsync(CreateMessageDialog(title, message));
+
+        /// <summary>
+        /// Creates a message dialog with one closing button, which Enter and Esc also press, and an
+        /// optional second button to its left.
+        /// </summary>
+        private static Window CreateMessageDialog(string title, string message, string okText = "OK", Button? secondButton = null)
         {
             var ok = new Button
             {
-                Content = "OK",
-                Width = 70,
-                HorizontalAlignment = HorizontalAlignment.Right,
+                Content = okText,
+                MinWidth = 70,
                 HorizontalContentAlignment = HorizontalAlignment.Center,
+                IsDefault = true,
+                IsCancel = true,
+            };
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 16, 0, 0),
             };
+            if (secondButton != null) buttons.Children.Add(secondButton);
+            buttons.Children.Add(ok);
             var stack = new StackPanel { Margin = new Thickness(20) };
             stack.Children.Add(new TextBlock
             {
@@ -472,7 +562,7 @@ namespace MxPlot.UI.Avalonia.Views
                 TextWrapping = TextWrapping.Wrap,
                 MaxWidth = 360,
             });
-            stack.Children.Add(ok);
+            stack.Children.Add(buttons);
             var dlg = new Window
             {
                 Title = title,
@@ -483,7 +573,7 @@ namespace MxPlot.UI.Avalonia.Views
                 FontSize = 11,
             };
             ok.Click += (_, _) => dlg.Close();
-            await dlg.ShowDialog(this);
+            return dlg;
         }
 
         /// <summary>Shows a Yes / No confirmation dialog and returns <c>true</c> if the user chose Yes.</summary>
@@ -519,7 +609,7 @@ namespace MxPlot.UI.Avalonia.Views
             };
             yes.Click += (_, _) => { result = true; dlg.Close(); };
             no.Click += (_, _) => { result = false; dlg.Close(); };
-            await dlg.ShowDialog(this);
+            await ShowDialogSafelyAsync(dlg);
             return result;
         }
 

@@ -1,7 +1,7 @@
 ﻿# Hosting MatrixPlotter in WinForms / WPF
 
 **Created**: 2026-04-24  
-**Updated**: 2026-08-20
+**Updated**: 2026-12-24
 **Target version**: `MxPlot.UI.Avalonia` (Avalonia 11.3.x), .NET 10
 
 ---
@@ -40,11 +40,11 @@ Add the following to your WinForms / WPF project `.csproj`.
   <PackageReference Include="MxPlot" Version="*" />
   <!-- Avalonia Windows backend (Win32 + Skia) -->
   <!-- ⚠️ Version must exactly match the Avalonia dependency of MxPlot.UI.Avalonia -->
-  <PackageReference Include="Avalonia.Win32" Version="11.3.18" />
-  <PackageReference Include="Avalonia.Skia" Version="11.3.18" />
+  <PackageReference Include="Avalonia.Win32" Version="11.3.24" />
+  <PackageReference Include="Avalonia.Skia" Version="11.3.24" />
   <!-- Required for WinForms keyboard event forwarding (WinFormsAvaloniaMessageFilter) -->
   <!-- Also required for direct MxView embedding (Section 9) -->
-  <PackageReference Include="Avalonia.Win32.Interoperability" Version="11.3.18" />
+  <PackageReference Include="Avalonia.Win32.Interoperability" Version="11.3.24" />
 </ItemGroup>
 ```
 
@@ -527,6 +527,7 @@ void OnNewSample(int ix, int iy, float value)
 | DPI (WinForms) | `ApplicationConfiguration.Initialize()` handles DPI settings automatically (template default) |
 | Version pinning | `Avalonia.Win32` / `Avalonia.Skia` must match the Avalonia version used by `MxPlot.UI.Avalonia` |
 | `WinFormsAvaloniaMessageFilter` | **WinForms only.** Register with `Application.AddMessageFilter()` before `Application.Run()` to forward `WM_KEYDOWN`/`WM_CHAR` to the Avalonia HWND. Without this, keyboard input in `MatrixPlotter` and embedded `MxView` does not work. Not required for WPF (the WPF message loop handles forwarding automatically) |
+| Exiting while saving | When the host exits, a file that a `MatrixPlotter` is still writing is cut off. Before exiting, check `IsSaving` on the open windows, and cancel the exit or ask the user (e.g. in `FormClosing` / `Window.Closing`) |
 | `Avalonia.Desktop` | **Do not use** (introduces `Tmds.DBus.Protocol` vulnerability GHSA-xrw6-gwf8-vvr9) |
 
 ---
@@ -544,9 +545,9 @@ Add the following to your `.csproj`:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Avalonia.Win32" Version="11.3.18" />
-  <PackageReference Include="Avalonia.Skia" Version="11.3.18" />
-  <PackageReference Include="Avalonia.Win32.Interoperability" Version="11.3.18" />
+  <PackageReference Include="Avalonia.Win32" Version="11.3.24" />
+  <PackageReference Include="Avalonia.Skia" Version="11.3.24" />
+  <PackageReference Include="Avalonia.Win32.Interoperability" Version="11.3.24" />
 </ItemGroup>
 ```
 

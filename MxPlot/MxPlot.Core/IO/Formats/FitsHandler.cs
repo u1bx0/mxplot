@@ -12,20 +12,15 @@ namespace MxPlot.Core.IO.Formats
     /// Custom MxPlot axis and metadata is stored as HIERARCH MXP keywords.
     /// </summary>
     /// <remarks>
-    /// <para>Type mapping from BITPIX to MatrixData element type:</para>
+    /// <para>A value in a FITS file is <c>BZERO + BSCALE * stored</c>. The element type follows from BITPIX and
+    /// these two keywords:</para>
     /// <list type="table">
-    ///   <item><term>8</term><description>byte</description></item>
-    ///   <item><term>16, BZERO=0</term><description>short</description></item>
-    ///   <item><term>16, BZERO=32768</term><description>ushort</description></item>
-    ///   <item><term>32</term><description>int</description></item>
-    ///   <item><term>64</term><description>long</description></item>
-    ///   <item><term>-32</term><description>float</description></item>
-    ///   <item><term>-64</term><description>double</description></item>
+    ///   <item><term>BSCALE = 1, BZERO = 0</term><description>8 byte, 16 short, 32 int, 64 long, -32 float, -64 double</description></item>
+    ///   <item><term>BSCALE = 1, BZERO as below</term><description>8 with -128 sbyte, 16 with 32768 ushort,
+    ///   32 with 2147483648 uint, 64 with 9223372036854775808 ulong</description></item>
+    ///   <item><term>Any other scaling</term><description>double, holding the scaled values; integers equal to
+    ///   BLANK become NaN</description></item>
     /// </list>
-    /// <para>
-    /// BSCALE/BZERO transforms other than the ushort convention (BZERO=32768, BSCALE=1)
-    /// are not applied; raw stored values are returned as-is.
-    /// </para>
     /// </remarks>
     public static class FitsHandler
     {
@@ -34,6 +29,12 @@ namespace MxPlot.Core.IO.Formats
         /// Follows the same pattern as <c>OmeTiffHandler.OmeXmlKey</c>.
         /// </summary>
         public const string FitsHeaderKey = "FITS_HEADER";
+
+        // BZERO values that store an integer type of the other signedness in a FITS integer.
+        private const double SByteZero = -128.0;
+        private const double UInt16Zero = 32768.0;
+        private const double UInt32Zero = 2147483648.0;
+        private const double UInt64Zero = 9223372036854775808.0;
 
         #region Public API
 
@@ -55,17 +56,32 @@ namespace MxPlot.Core.IO.Formats
                 throw new NotSupportedException(
                     $"FITS file has {header.NAxis.Length} dimension(s); at least 2 (X, Y) are required.");
 
-            return header.BitPix switch
+            if (!header.IsScaled)
             {
-                8 => LoadCore<byte>(fs, header, progress, ct),
-                16 when header.BZero == 0 => LoadCore<short>(fs, header, progress, ct),
-                16 => LoadCore<ushort>(fs, header, progress, ct),
-                32 => LoadCore<int>(fs, header, progress, ct),
-                64 => LoadCore<long>(fs, header, progress, ct),
-                -32 => LoadCore<float>(fs, header, progress, ct),
-                -64 => LoadCore<double>(fs, header, progress, ct),
-                _ => throw new NotSupportedException($"Unsupported FITS BITPIX={header.BitPix}.")
-            };
+                return header.BitPix switch
+                {
+                    8 => LoadCore<byte>(fs, header, progress, ct),
+                    16 => LoadCore<short>(fs, header, progress, ct),
+                    32 => LoadCore<int>(fs, header, progress, ct),
+                    64 => LoadCore<long>(fs, header, progress, ct),
+                    -32 => LoadCore<float>(fs, header, progress, ct),
+                    -64 => LoadCore<double>(fs, header, progress, ct),
+                    _ => throw new NotSupportedException($"Unsupported FITS BITPIX={header.BitPix}.")
+                };
+            }
+
+            // The offsets that stand for an integer type of the other signedness keep that type.
+            if (header.BScale == 1.0)
+            {
+                if (header.BitPix == 8 && header.BZero == SByteZero) return LoadCore<sbyte>(fs, header, progress, ct);
+                if (header.BitPix == 16 && header.BZero == UInt16Zero) return LoadCore<ushort>(fs, header, progress, ct);
+                if (header.BitPix == 32 && header.BZero == UInt32Zero) return LoadCore<uint>(fs, header, progress, ct);
+                if (header.BitPix == 64 && header.BZero == UInt64Zero) return LoadCore<ulong>(fs, header, progress, ct);
+            }
+
+            if (header.BitPix is not (8 or 16 or 32 or 64 or -32 or -64))
+                throw new NotSupportedException($"Unsupported FITS BITPIX={header.BitPix}.");
+            return LoadCore<double>(fs, header, progress, ct);
         }
 
         /// <summary>
@@ -99,8 +115,14 @@ namespace MxPlot.Core.IO.Formats
             int[] naxisValues = BuildNAxisValues(data);
 
             var header = new FitsHeader(bitPix, naxisValues);
-            if (typeof(T) == typeof(ushort))
-                header.AddBZeroBScale(32768.0, 1.0);
+            if (typeof(T) == typeof(sbyte))
+                header.AddBZeroBScale(SByteZero, 1.0);
+            else if (typeof(T) == typeof(ushort))
+                header.AddBZeroBScale(UInt16Zero, 1.0);
+            else if (typeof(T) == typeof(uint))
+                header.AddBZeroBScale(UInt32Zero, 1.0);
+            else if (typeof(T) == typeof(ulong))
+                header.AddBZeroBScale(UInt64Zero, 1.0);
 
             header.AddXYScale(data.XMin, data.XMax, data.YMin, data.YMax, data.XUnit, data.YUnit);
 
@@ -201,7 +223,10 @@ namespace MxPlot.Core.IO.Formats
             {
                 ct.ThrowIfCancellationRequested();
                 fs.ReadExactly(buf);
-                DecodeFrame(buf.AsSpan(), result.GetArray(iz), header.BitPix);
+                if (header.IsScaled && result is MatrixData<double> scaled)
+                    DecodeScaled(buf, scaled.GetArray(iz), header);
+                else
+                    DecodeFrame(buf.AsSpan(), result.GetArray(iz), header.BitPix);
                 progress?.Report(iz); // 0-based index (app adds +1 for display)
             }
 
@@ -264,6 +289,33 @@ namespace MxPlot.Core.IO.Formats
         }
 
         /// <summary>Decodes a big-endian FITS pixel buffer into a typed array.</summary>
+        private static void DecodeScaled(ReadOnlySpan<byte> src, double[] dst, FitsHeader header)
+        {
+            int bitPix = header.BitPix;
+            double zero = header.BZero;
+            double scale = header.BScale;
+            for (int i = 0; i < dst.Length; i++)
+            {
+                if (bitPix < 0)
+                {
+                    double v = bitPix == -32
+                        ? BinaryPrimitives.ReadSingleBigEndian(src.Slice(i << 2, 4))
+                        : BinaryPrimitives.ReadDoubleBigEndian(src.Slice(i << 3, 8));
+                    dst[i] = zero + scale * v;
+                    continue;
+                }
+
+                long raw = bitPix switch
+                {
+                    8 => src[i],
+                    16 => BinaryPrimitives.ReadInt16BigEndian(src.Slice(i << 1, 2)),
+                    32 => BinaryPrimitives.ReadInt32BigEndian(src.Slice(i << 2, 4)),
+                    _ => BinaryPrimitives.ReadInt64BigEndian(src.Slice(i << 3, 8))
+                };
+                dst[i] = raw == header.Blank ? double.NaN : zero + scale * raw;
+            }
+        }
+
         private static void DecodeFrame<T>(ReadOnlySpan<byte> src, T[] dst, int bitPix)
             where T : unmanaged
         {
@@ -272,6 +324,25 @@ namespace MxPlot.Core.IO.Formats
             if (typeof(T) == typeof(byte))
             {
                 src[..n].CopyTo(MemoryMarshal.Cast<T, byte>(dst.AsSpan()));
+            }
+            else if (typeof(T) == typeof(sbyte))
+            {
+                // Stored as unsigned = value + 128, which is the value with its top bit flipped.
+                var d = MemoryMarshal.Cast<T, sbyte>(dst.AsSpan());
+                for (int i = 0; i < n; i++)
+                    d[i] = unchecked((sbyte)(src[i] ^ 0x80));
+            }
+            else if (typeof(T) == typeof(uint))
+            {
+                var d = MemoryMarshal.Cast<T, uint>(dst.AsSpan());
+                for (int i = 0; i < n; i++)
+                    d[i] = BinaryPrimitives.ReadUInt32BigEndian(src.Slice(i << 2, 4)) ^ 0x8000_0000u;
+            }
+            else if (typeof(T) == typeof(ulong))
+            {
+                var d = MemoryMarshal.Cast<T, ulong>(dst.AsSpan());
+                for (int i = 0; i < n; i++)
+                    d[i] = BinaryPrimitives.ReadUInt64BigEndian(src.Slice(i << 3, 8)) ^ 0x8000_0000_0000_0000ul;
             }
             else if (typeof(T) == typeof(short))
             {
@@ -329,6 +400,24 @@ namespace MxPlot.Core.IO.Formats
             {
                 MemoryMarshal.Cast<T, byte>(src).CopyTo(dst);
             }
+            else if (typeof(T) == typeof(sbyte))
+            {
+                var s = MemoryMarshal.Cast<T, sbyte>(src);
+                for (int i = 0; i < n; i++)
+                    dst[i] = unchecked((byte)(s[i] ^ 0x80));
+            }
+            else if (typeof(T) == typeof(uint))
+            {
+                var s = MemoryMarshal.Cast<T, uint>(src);
+                for (int i = 0; i < n; i++)
+                    BinaryPrimitives.WriteUInt32BigEndian(dst.Slice(i << 2, 4), s[i] ^ 0x8000_0000u);
+            }
+            else if (typeof(T) == typeof(ulong))
+            {
+                var s = MemoryMarshal.Cast<T, ulong>(src);
+                for (int i = 0; i < n; i++)
+                    BinaryPrimitives.WriteUInt64BigEndian(dst.Slice(i << 3, 8), s[i] ^ 0x8000_0000_0000_0000ul);
+            }
             else if (typeof(T) == typeof(short))
             {
                 var s = MemoryMarshal.Cast<T, short>(src);
@@ -374,16 +463,16 @@ namespace MxPlot.Core.IO.Formats
 
         private static int GetBitPix<T>() where T : unmanaged
         {
-            if (typeof(T) == typeof(byte)) return 8;
+            if (typeof(T) == typeof(byte) || typeof(T) == typeof(sbyte)) return 8;
             if (typeof(T) == typeof(short)) return 16;
             if (typeof(T) == typeof(ushort)) return 16;
-            if (typeof(T) == typeof(int)) return 32;
-            if (typeof(T) == typeof(long)) return 64;
+            if (typeof(T) == typeof(int) || typeof(T) == typeof(uint)) return 32;
+            if (typeof(T) == typeof(long) || typeof(T) == typeof(ulong)) return 64;
             if (typeof(T) == typeof(float)) return -32;
             if (typeof(T) == typeof(double)) return -64;
             throw new NotSupportedException(
                 $"Type '{typeof(T).Name}' cannot be stored in FITS format. " +
-                "Supported types: byte, short, ushort, int, long, float, double.");
+                "Supported types: byte, sbyte, short, ushort, int, uint, long, ulong, float, double.");
         }
 
         private static int[] BuildNAxisValues<T>(MatrixData<T> data) where T : unmanaged
@@ -488,6 +577,10 @@ namespace MxPlot.Core.IO.Formats
         public int[] NAxis { get; private set; } = [];
         public double BScale { get; private set; } = 1.0;
         public double BZero { get; private set; } = 0.0;
+        /// <summary>Stored integer that means "no value", or <c>null</c> when the header has no BLANK.</summary>
+        public long? Blank { get; private set; }
+        /// <summary>True when stored numbers differ from the values they stand for.</summary>
+        public bool IsScaled => BScale != 1.0 || BZero != 0.0;
 
         // ── MxPlot extension fields ────────────────────────────────────────
         public bool HasXScale { get; private set; }
@@ -595,7 +688,8 @@ namespace MxPlot.Core.IO.Formats
 
         public void AddBZeroBScale(double bzero, double bscale)
         {
-            WriteRecord("BZERO", FmtDbl(bzero), "offset data range to that of unsigned");
+            // "F0" writes a whole number with all its digits, which keeps 2^63 exact.
+            WriteRecord("BZERO", bzero.ToString("F0", CultureInfo.InvariantCulture).PadLeft(20), "offset of the element type");
             WriteRecord("BSCALE", FmtDbl(bscale), "default scaling factor");
         }
 
@@ -797,6 +891,10 @@ namespace MxPlot.Core.IO.Formats
             else if (line.StartsWith("BZERO", StringComparison.Ordinal))
             {
                 BZero = ParseDbl(ValuePart(line));
+            }
+            else if (line.StartsWith("BLANK ", StringComparison.Ordinal))
+            {
+                Blank = long.Parse(ValuePart(line), NumberStyles.Integer, CultureInfo.InvariantCulture);
             }
             else if (line.StartsWith("HIERARCH MXP ", StringComparison.Ordinal))
             {
@@ -1049,7 +1147,8 @@ namespace MxPlot.Core.IO.Formats
         }
 
         private static int ParseInt(string s) => int.Parse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture);
-        private static double ParseDbl(string s) => double.Parse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture);
+        // FITS allows the exponent letter D as well as E.
+        private static double ParseDbl(string s) => double.Parse(s.Trim().Replace('D', 'E'), NumberStyles.Float, CultureInfo.InvariantCulture);
 
         /// <summary>20-char right-justified double for standard keyword value fields.</summary>
         private static string FmtDbl(double v) => v.ToString("G17", CultureInfo.InvariantCulture).PadLeft(20);

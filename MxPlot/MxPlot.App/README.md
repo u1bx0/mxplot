@@ -29,6 +29,7 @@ It is more than a demo. While it naturally showcases `MatrixData<T>` and the `Ma
 ### 📂 File Management
 - **Drag & drop** files onto the dashboard to open them instantly
 - Supports all formats registered via the plugin system: `.mxd`, `.ome.tif`, `.tif`, `.h5`, `.csv`, `.fits`, images including animated GIF / WebP, and more
+- A file of unknown type that holds a table of numbers can be opened as **text data**, with a preview to correct the separator and the number of header lines
 - Large file (>500 MB) dialog automatically offers **Virtual (MMF) loading** to keep memory usage low
 
 ### 🪟 Multi-Window Dashboard

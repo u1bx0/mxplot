@@ -1,7 +1,7 @@
 ﻿# MatrixPlotter — Basic Usage Guide
 
 **Created**: 2026-04-22  
-**Updated**: 2026-11-26  
+**Updated**: 2026-12-24  
 **Target**: `MxPlot.UI.Avalonia` (Avalonia 11.3.x), .NET 8 / .NET 10
 
 This guide covers opening a `MatrixPlotter` window and driving it from code — from an Avalonia
@@ -70,6 +70,59 @@ there is no file to overwrite in place.
 
 Set `plotter.SuppressCloseConfirmation = true` to close without prompting — what an unattended
 script that closes its own windows wants.
+
+### Closing while a file is being saved
+
+A window that is still writing a file does not close right away, even with
+`SuppressCloseConfirmation = true`: it asks **Keep Waiting** or **Close Anyway**. The question goes
+away by itself when the save ends. A parent window also asks while one of its linked children is
+saving. After Close Anyway the save goes on in the background, and the file stays incomplete if the
+process ends first.
+
+| Member | Meaning |
+|---|---|
+| `IsSaving` | `true` while this window, or a linked child, is writing a file through Save or `SaveAsAsync` |
+| `AllowCloseWhileSaving` | Set to `true` to close without that question. Do so only when an incomplete file is acceptable |
+
+An unattended script should `await` its `SaveAsAsync` calls before it closes the window; then there
+is nothing to ask. An application that hosts `MatrixPlotter` should check `IsSaving` on its open
+windows before it exits, because ending the process cuts the file off.
+
+### Saving and Saved events
+
+`Saving` is raised on the UI thread just before data is written, after any dialog. A host that is
+rewriting the data cancels the save there; the window shows `Reason`, if one is given.
+
+```csharp
+plotter.Saving += (_, e) =>
+{
+    if (isScanning)
+    {
+        e.Cancel = true;
+        e.Reason = "Scanning is in progress. Stop the scan before saving.";
+    }
+};
+
+plotter.Saved += (_, e) =>
+{
+    if (e.Error is null) Log($"Saved {e.Path}");
+};
+```
+
+`Saved` is raised exactly once for each save that was not canceled. `Error` is `null` on success.
+It is an `OperationCanceledException` when the token passed to `SaveAsAsync` was canceled before
+writing started; a write in progress is not interrupted. A save of a linked child window is also
+raised on its parents, with the child as the sender. Image and video exports raise neither event.
+
+The events concern saving only. Before it overwrites the data in place, the host checks `IsBusy`,
+which is also `true` during Duplicate, Crop, an export or a processing command:
+
+```csharp
+if (plotter.IsBusy)
+    plotter = CreateNewPlotter(newData);   // leave the data in use as it is
+else
+    Overwrite(plotter.MatrixData, newData);
+```
 
 ---
 
@@ -383,7 +436,7 @@ each window is only touched from the thread that owns it.
 
 ```csharp
 #:package MxPlot@0.3.0
-#:package Avalonia.Desktop@11.3.18
+#:package Avalonia.Desktop@11.3.24
 #:package Tmds.DBus.Protocol@0.92.0
 
 using MxPlot.Core;
@@ -641,6 +694,9 @@ Protocol:
 - `Report(i)` — completed step i (0-based)
 - Call `EndProgress()` when done
 
+After the last step the text changes to "finishing…" with a moving bar until `EndProgress()`,
+because closing a large file can take a while, on a network drive for example.
+
 Pass a `CancellationTokenSource` as the third argument to show a cancel affordance for
 long-running work.
 
@@ -672,7 +728,9 @@ bool isModified  = plotter.IsModified;         // data changed since last open/s
 bool shouldAsk   = plotter.ShouldConfirmClose; // !IsSecondaryWindow && IsModified
 IMatrixData? data = plotter.MatrixData;        // currently displayed data
 
-plotter.SuppressCloseConfirmation = true;      // close without prompting
+bool isSaving    = plotter.IsSaving;           // a file is being written; closing asks first
+
+plotter.SuppressCloseConfirmation = true;      // close without prompting (except while saving)
 plotter.DiscardChanges();                      // clear the modified flag
 ```
 

@@ -47,6 +47,12 @@ namespace MxPlot.UI.Avalonia.Rendering
         public Color FitOverlayColor { get; init; } = Color.FromArgb(200, 220, 50, 50);
         /// <summary>Fit overlay stroke line width.</summary>
         public double FitOverlayLineWidth { get; init; } = 1.5;
+        /// <summary>Optional peak width bar in data coordinates.</summary>
+        public (double Left, double Right, double Level)? PeakWidthMark { get; init; }
+        /// <summary>Peak width bar stroke color.</summary>
+        public Color PeakWidthColor { get; init; }
+        /// <summary>Peak width bar stroke line width.</summary>
+        public double PeakWidthLineWidth { get; init; }
     }
 
     /// <summary>
@@ -130,6 +136,15 @@ namespace MxPlot.UI.Avalonia.Rendering
                     w.WriteLine($"""  <path d="{sb2}" fill="none" stroke="{Rgba(d.FitOverlayColor)}" stroke-width="{N(d.FitOverlayLineWidth)}" stroke-dasharray="5,3" stroke-linejoin="round" stroke-linecap="round"/>""");
                     w.WriteLine("</g>");
                 }
+            }
+
+            // Peak width bar with end caps (clipped)
+            if (d.PeakWidthMark is { } mark)
+            {
+                double x1 = Sx(mark.Left, d), x2 = Sx(mark.Right, d), y = Sy(mark.Level, d);
+                w.WriteLine("""<g clip-path="url(#pc)">""");
+                w.WriteLine($"""  <path d="M{N(x1)},{N(y)} L{N(x2)},{N(y)} M{N(x1)},{N(y - 6)} L{N(x1)},{N(y + 6)} M{N(x2)},{N(y - 6)} L{N(x2)},{N(y + 6)}" fill="none" stroke="{Rgba(d.PeakWidthColor)}" stroke-width="{N(d.PeakWidthLineWidth)}"/>""");
+                w.WriteLine("</g>");
             }
 
             // Axis border

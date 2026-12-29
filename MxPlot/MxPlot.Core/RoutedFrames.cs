@@ -49,6 +49,19 @@ namespace MxPlot.Core
         /// </summary>
         public bool IsVirtual => _frameList is ILazyDataSource lazy && lazy.IsVirtual;
 
+        /// <summary>True when <see cref="CopyRegion"/> can serve a rectangle without materializing the whole frame.</summary>
+        internal bool IsRegionAware => FrameRegionReader.IsRegionAware(_frameList);
+
+        /// <summary>The list this one maps into.</summary>
+        internal IList<T[]> InnerFrames => _frameList;
+
+        /// <summary>
+        /// Copies a rectangle of the frame at routed index <paramref name="index"/>; the index is mapped to the
+        /// underlying list, which serves the rectangle (see <see cref="VirtualFrames{T}.CopyRegion"/>).
+        /// </summary>
+        internal void CopyRegion(int index, int frameWidth, int frameHeight, PixelRegion region, Span<T> dst)
+            => FrameRegionReader.Copy(_frameList, GetMappedIndex(index), frameWidth, frameHeight, region, dst);
+
         public int Count => _mappedIndex.Count;
 
         public bool IsReadOnly => _frameList.IsReadOnly;

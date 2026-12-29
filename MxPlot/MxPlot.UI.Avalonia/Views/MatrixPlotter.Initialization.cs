@@ -70,6 +70,7 @@ namespace MxPlot.UI.Avalonia.Views
             _orthoPanel.BottomView.AspectCorrectionChanged += OnViewAspectCorrectionChanged;
             _orthoPanel.RightView.AspectCorrectionChanged += OnViewAspectCorrectionChanged;
             _orthoController.XYProjectionChanged += OnXYProjectionChanged;
+            _orthoController.SectionCompleted += (_, view) => OnSideViewMatrixDataChanged(view);
             _orthoController.ColorCodedComputeFailed += () => _xyProjectionWindow?.SetColorCodedBusy(false);
             _orthoPanel.ProjectionSelector.CreateProjectedDataRequested +=
                 (_, e) => _ = InvokeCreateProjectedDataAsync(e.Plane, e.Mode);

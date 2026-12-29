@@ -334,6 +334,9 @@ namespace MxPlot.UI.Avalonia.Controls
                 _yzProjectionCache = null;
                 _xyProjectionCache = null;
                 _cacheEpoch++;
+                // A read in flight would deliver a section with the previous number of channels.
+                DropYZRead();
+                DropVolumeLoad();
             }
 
             // Recipe / blend edits change only how the existing slices are rendered, so they need no
@@ -433,7 +436,13 @@ namespace MxPlot.UI.Avalonia.Controls
         /// returns a <see cref="Task"/> that completes on the UI thread once both views have
         /// been updated. Safe to await from an export loop running on the UI thread.
         /// </summary>
-        internal void BeginExport() => _isExporting = true;
+        internal void BeginExport()
+        {
+            _isExporting = true;
+            // Exported frames are always complete sections, and nothing else may touch the view meanwhile.
+            DropYZRead();
+            DropVolumeLoad();
+        }
 
         internal void EndExport()
         {
@@ -468,6 +477,11 @@ namespace MxPlot.UI.Avalonia.Controls
             // We also avoid writing back to _xzProjectionCache/_yzProjectionCache so that
             // the normal UI cache is not poisoned with export-time data.
 
+            // In Composite the views blend one frame per channel, and draw nothing new when given fewer.
+            bool compositeActive = _compositeActive;
+            int channelAxisDimIndex = _compositeAxisDimIndex;
+            int channelCount = _compositeChannelCount;
+
             Task.Run(() =>
             {
                 try
@@ -475,10 +489,22 @@ namespace MxPlot.UI.Avalonia.Controls
                     IMatrixData? xz = null;
                     IMatrixData? yz = null;
 
-                    if (xzProjMode.HasValue)
-                        xz = data.Apply(new ProjectionOperation(ViewFrom.Y, xzProjMode.Value, axisName));
-                    if (yzProjMode.HasValue)
-                        yz = data.Apply(new ProjectionOperation(ViewFrom.X, yzProjMode.Value, axisName));
+                    if (compositeActive)
+                    {
+                        xz = BuildChannelComposite(data, channelAxisDimIndex, channelCount, bi => xzProjMode.HasValue
+                            ? data.Apply(new ProjectionOperation(ViewFrom.Y, xzProjMode.Value, axisName, bi))
+                            : data.Apply(new SliceOperation(ViewFrom.Y, iy, axisName, bi)));
+                        yz = BuildChannelComposite(data, channelAxisDimIndex, channelCount, bi => yzProjMode.HasValue
+                            ? data.Apply(new ProjectionOperation(ViewFrom.X, yzProjMode.Value, axisName, bi))
+                            : data.Apply(new SliceOperation(ViewFrom.X, ix, axisName, bi)));
+                    }
+                    else
+                    {
+                        if (xzProjMode.HasValue)
+                            xz = data.Apply(new ProjectionOperation(ViewFrom.Y, xzProjMode.Value, axisName));
+                        if (yzProjMode.HasValue)
+                            yz = data.Apply(new ProjectionOperation(ViewFrom.X, yzProjMode.Value, axisName));
+                    }
 
                     if (xz == null && yz == null)
                     {
@@ -537,6 +563,8 @@ namespace MxPlot.UI.Avalonia.Controls
         /// <summary>Activates orthogonal views for the specified data and axis name.</summary>
         public void Activate(IMatrixData data, string axisName)
         {
+            DropYZRead();
+            DropVolumeLoad();
             _data     = data;
             _axisName = axisName;
             // Which axis is "the frozen one" just changed (or this is a fresh activation), so any
@@ -685,6 +713,9 @@ namespace MxPlot.UI.Avalonia.Controls
             _panel.MainView.AxisIndicatorLabel = null;
             _panel.ShowRight  = false;
             _panel.ShowBottom = false;
+            DropYZRead();
+            DropVolumeLoad();
+            _partialYZ = null;
             _panel.RightView.SetMatrixDataInternal(null);
             _panel.BottomView.SetMatrixDataInternal(null);
             _xzProjectionCache = null;
@@ -846,6 +877,8 @@ namespace MxPlot.UI.Avalonia.Controls
             _yzProjectionCache = null;
             _xyProjectionCache = null;
             _cacheEpoch++;
+            _yzBlockStale = true;
+            _loadXZ = _loadYZ = null;
             InvalidateDepthProfile();
             UpdateSlicesAsync(xChanged: true, yChanged: true);
             if (_xyProjectionMode != null)
@@ -905,6 +938,8 @@ namespace MxPlot.UI.Avalonia.Controls
             _currentIY = iy;
             UpdateCrossIndicators();
             UpdateFrameIndicator();
+            _yzBlockStale = true; // its sections carry the previous scale
+            _loadXZ = _loadYZ = null;
             UpdateSlicesAsync(xChanged: true, yChanged: true);
         }
 
@@ -1256,6 +1291,27 @@ namespace MxPlot.UI.Avalonia.Controls
         /// <param name="yChanged">Same as <paramref name="xChanged"/>, but for Y / the XZ view.</param>
         private void UpdateSlicesAsync(bool xChanged, bool yChanged)
         {
+            if (NeedsVolumeLoad())
+            {
+                DropYZRead();
+                RequestVolumeLoad();
+                return;
+            }
+
+            if (xChanged)
+            {
+                if (ReadsYZInPasses())
+                {
+                    RequestYZInPasses();
+                    xChanged = false;
+                    if (!yChanged) return;
+                }
+                else
+                {
+                    DropYZRead();
+                }
+            }
+
             if (_isUpdating)
             {
                 // Multiple requests can collide here while one Task is in flight (e.g. two rapid
@@ -1304,8 +1360,8 @@ namespace MxPlot.UI.Avalonia.Controls
             {
                 // May be reached from the pending re-entry after the previous run
                 // cached both projections — ensure the spinners are cleared.
-                _panel.BottomView.IsBusy = false;
-                _panel.RightView.IsBusy  = false;
+                _panel.BottomView.IsBusy = _loadCts != null;
+                _panel.RightView.IsBusy  = _yzReadCts != null || _loadCts != null;
                 return;
             }
 
@@ -1313,6 +1369,8 @@ namespace MxPlot.UI.Avalonia.Controls
             if (xzNeedsWork) _panel.BottomView.IsBusy = true;
             if (yzNeedsWork) _panel.RightView.IsBusy  = true;
             var lifetimeToken = _lifetimeCts.Token;
+            int yzReadId = _yzReadId;
+            int loadId = _loadId;
             Task.Run(() =>
             {
                 try
@@ -1379,6 +1437,11 @@ namespace MxPlot.UI.Avalonia.Controls
                     if (lifetimeToken.IsCancellationRequested) return;
                     Dispatcher.UIThread.Post(() =>
                     {
+                        // A read in passes that started after this run shows a newer YZ section than this one.
+                        if (yzReadId != _yzReadId) yz = null;
+                        // Likewise for a volume load, which shows both sections.
+                        if (loadId != _loadId) xz = yz = null;
+
                         // Update projection caches, unless something invalidated them while this
                         // run was in flight - storing then would resurrect a stale projection.
                         if (epoch == _cacheEpoch)
@@ -1453,20 +1516,7 @@ namespace MxPlot.UI.Avalonia.Controls
                         }
                         _isUpdating = false;
 
-                        if (_hasPending)
-                        {
-                            _hasPending = false;
-                            bool pendingXChanged = _pendingXChanged;
-                            bool pendingYChanged = _pendingYChanged;
-                            _pendingXChanged = false;
-                            _pendingYChanged = false;
-                            UpdateSlicesAsync(pendingXChanged, pendingYChanged);
-                        }
-                        else
-                        {
-                            _panel.BottomView.IsBusy = false;
-                            _panel.RightView.IsBusy  = false;
-                        }
+                        ServePendingSliceRequest();
                     });
                 }
                 catch
@@ -1474,12 +1524,31 @@ namespace MxPlot.UI.Avalonia.Controls
                     if (lifetimeToken.IsCancellationRequested) return;
                     Dispatcher.UIThread.Post(() =>
                     {
-                        _panel.BottomView.IsBusy = false;
-                        _panel.RightView.IsBusy  = false;
                         _isUpdating = false;
+                        // A run fails when e.g. the dimensions are replaced under it; what replaced them asks
+                        // for a new run meanwhile, which must not be lost with this one.
+                        ServePendingSliceRequest();
                     });
                 }
             });
+        }
+
+        private void ServePendingSliceRequest()
+        {
+            if (_hasPending)
+            {
+                _hasPending = false;
+                bool pendingXChanged = _pendingXChanged;
+                bool pendingYChanged = _pendingYChanged;
+                _pendingXChanged = false;
+                _pendingYChanged = false;
+                UpdateSlicesAsync(pendingXChanged, pendingYChanged);
+            }
+            else
+            {
+                _panel.BottomView.IsBusy = _loadCts != null;
+                _panel.RightView.IsBusy = _yzReadCts != null || _loadCts != null;
+            }
         }
 
         // ── Projection ────────────────────────────────────────────────────────

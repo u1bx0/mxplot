@@ -55,7 +55,7 @@ namespace MxPlot.App.Views
                 // the window before focusing the TextBox addresses that directly. (Related but not
                 // identical upstream bug, for context: GitHub #13761 "AcceptsReturn & Shift not
                 // working in TextBox within Flyout (macOS)", fixed by #14407, already in MxPlot's
-                // pinned Avalonia 11.3.18 -- that one was about a different container losing
+                // Avalonia 11.3 -- that one was about a different container losing
                 // native focus wiring, not a not-yet-key window.)
                 Dispatcher.UIThread.Post(() =>
                 {

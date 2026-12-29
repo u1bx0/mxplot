@@ -9,7 +9,7 @@
 **High-Performance Multi-Axis Matrix Visualization Ecosystem**
 
 [![.NET](https://img.shields.io/badge/.NET-10.0%20%7C%208.0-blue)](https://dotnet.microsoft.com/)
-[![Package](https://img.shields.io/badge/version-0.8.0-orange)](https://github.com/u1bx0/mxplot/releases)
+[![Package](https://img.shields.io/badge/version-0.9.0-orange)](https://github.com/u1bx0/mxplot/releases)
 [![NuGet Version](https://img.shields.io/nuget/v/MxPlot?style=flat-square&color=blue)](https://www.nuget.org/packages/MxPlot)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -45,11 +45,11 @@ with a focus on high throughput, physical coordinate integrity, and seamless UI 
 
 | Feature | Description |
 |:---|:---|
-| 📂 Multi-format open | OME-TIFF, HDF5, FITS, CSV, `.mxd` and more via plugin |
+| 📂 Multi-format open | OME-TIFF, FITS, CSV and text data, `.mxd`, images and more via plugin |
 | 🔭 Multi-axis navigation | Slice through Z, Time, Channel, Wavelength, FOV interactively |
 | 📐 Orthogonal views | XZ / YZ projections and live cross-section display |
 | ✏️ ROI & overlays | Line, Rectangle, Oval with live statistics |
-| 📊 Built-in profile plots | Arbitrary-angle line profiles with Gaussian/Lorentzian fit |
+| 📊 Built-in profile plots | Arbitrary-angle line profiles with Gaussian/Lorentzian fit and peak width |
 | 🪟 Multi-window dashboard | Sync, tile, and link multiple datasets |
 | 🧩 Processing menu | Filter, Normalize, Log Transform, FFT, Resample, Transpose and more — apply once, or keep a result following its source (Live update) |
 | 🧮 Calculator / Create Data | New data from a formula (real or complex), optionally reading other windows (`m1 - m2`) |
@@ -109,7 +109,7 @@ The visualization layer (**MxPlot.UI.Avalonia**) is deliberately separated from 
 - **Pixel-Centered Coordinates**: Physical scaling measured on pixel centers (i.e. pixel size (or step) = (x<sub>max</sub> - x<sub>min</sub>) / (num - 1)).
 - **Left-Bottom Origin**: Coordinate origin is at the left-bottom corner (Y increases upwards).
 - **Immutable Matrix Size**: Matrix dimensions are fixed after creation for performance.
-- **Reactive Cache Synchronization**: Statistics (min/max) are synchronized via shared list references across shallow copies, ensuring data integrity without redundant calculations.
+- **Reactive Cache Synchronization**: Statistics (min/max) are cached per frame array and shared across shallow copies, ensuring data integrity without redundant calculations.
 - **Transparent Virtual Access**: The frame-list design enables frames to live in RAM, on disk (MMF), or anywhere else — the API never changes.
 
 ## ✨ Features
@@ -122,13 +122,14 @@ The visualization layer (**MxPlot.UI.Avalonia**) is deliberately separated from 
 - 🚀 **High Performance**: Parallel and SIMD optimization, as well as Generic Math (.NET 10)
 - 💾 **Virtual Frame Streaming**: MMF-backed on-demand loading for large files (>2 GB) — peak memory stays near one frame regardless of total size
 - 🧪 **Scientific-Friendly Formats**: OME-TIFF, ImageJ-hyperstack TIFF, HDF5, FITS, CSV, and native `.mxd`
-- 📂 **Format Plugin Registry**: Auto-discovers `MxPlot.Extensions.*.dll` at startup — no explicit registration required
-- 🔬 **Spatial Filtering**: Median, Gaussian, and Mean kernels via the `IFilterKernel` plugin interface
+- 📂 **Format Plugin Registry**: Auto-discovers `MxPlot.Extensions.*.dll` at startup — no explicit registration required (see the [File I/O Guide](./docs/FileIO_Guide.md))
+- ✂️ **Partial Reads**: Copy a row, a column or a rectangle of a frame without loading the whole frame of on-disk data
+- 🔬 **Spatial Filtering**: Median and Gaussian kernels, and your own via the `IFilterKernel` interface
 - 📏 **Line Profile Extraction**: Arbitrary-angle intensity profiles with bilinear interpolation
 - 🧮 **Arithmetic Operations**: Element-wise add, subtract, multiply, divide
 
 ### MxPlot.UI.Avalonia
-- 🖥️ **Cross-Platform Viewer**: Runs on Windows, macOS, and Linux via **Avalonia UI 11.3** (Avalonia 11 / 12 have breaking API differences; the current release targets Avalonia 11.3.18)
+- 🖥️ **Cross-Platform Viewer**: Runs on Windows, macOS, and Linux via **Avalonia UI 11.3** (Avalonia 11 / 12 have breaking API differences; the current release targets Avalonia 11.3.24)
 - 🔭 **MatrixPlotter**: Full-featured standalone window — LUT selector, value-range bar, overlay manager, axis trackers, orthogonal views, profile plot, crop/sync/export
 - 🖼️ **MxView**: Low-level Avalonia image surface — pan, zoom, SkiaSharp bitmap rendering
 - 🔗 **WinForms / WPF Embedding**: `MxPlotHostApplication` lets you open `MatrixPlotter` windows from an existing WinForms or WPF app with minimal setup
@@ -136,7 +137,7 @@ The visualization layer (**MxPlot.UI.Avalonia**) is deliberately separated from 
 - ✂️ **Substack / 3D Crop**: Extract a Z-range substack or crop a full 3D volume region — with sync-group support across linked windows
 - 💾 **File Session Management**: Unsaved-change tracking (`DirtyFlags`), close confirmation dialog, and `SaveAsAsync` / `DuplicateAsync` APIs for programmatic control
 - 🎨 **Composite Rendering**: Multi-channel display with per-channel color, contrast, gain and gamma — as commonly used in fluorescence microscopy. RGB color images open composited automatically, and can be converted back to grayscale. See the [Composite Rendering Guide](./docs/MatrixPlotter_Composite_Guide.md)
-- 🧮 **Calculator**: Compute new values from a formula of a window's own data, its pixel coordinates and its axis positions; the result can follow its source (Sync), and its formula can be edited afterwards. See the [Calculator and Formula Guide](./docs/Calculator_Formula_Guide.md)
+- 🧮 **Calculator**: Compute new values from a formula of a window's own data, its pixel coordinates and its axis positions; the result can follow its source (Live update), and its formula can be edited afterwards. See the [Calculator and Formula Guide](./docs/Calculator_Formula_Guide.md)
 - 🌈 **Color-Coded Rendering**: Live depth/time color-coded projection in a linked child window, with a drag-to-narrow depth profile (mean intensity per slice) and adjustable palette
 - 🎛️ **External Control**: Drive the displayed LUT and value range from host code through Facade properties (`plotter.Lut`, `plotter.RangeMode`, `plotter.FixedRange`) — see the [MatrixPlotter Usage Guide](./docs/MatrixPlotter_Usage_Guide.md)
 - 📜 **Scripting (`MxPlotScriptHost`)**: Open MatrixPlotter windows from .NET 10 file-based apps (`dotnet run app.cs`), console tools, or notebook cells — no host application required. `Run(script)` starts the message loop, runs your script off the UI thread, and returns when every window it opened has closed. See [MatrixPlotter Usage Guide § Scripting with MxPlotScriptHost](./docs/MatrixPlotter_Usage_Guide.md)
@@ -153,7 +154,7 @@ dotnet add package MxPlot
 ```
 
 > *WinForms / WPF host apps additionally require `Avalonia.Win32` and `Avalonia.Skia`.  
-> Pin them to the same version as `MxPlot.UI.Avalonia` uses (`11.3.18`).  
+> Pin them to the same version as `MxPlot.UI.Avalonia` uses (`11.3.24`).  
 > See [Integration Guide](./docs/MatrixPlotter_NonAvalonia_Integration_Guide.md).*
 
 - **MxPlot.Core**: For developers building their own tools without extra dependencies.
@@ -191,11 +192,11 @@ md.YUnit = "mm";
 // Set data using a lambda function: (ix, iy) refers to pixel indices, (x, y) to physical coordinates
 md.Set((ix, iy, x, y) => Math.Sin(x) * Math.Cos(y));
 
-// You can dirctly access the internal array (the most efficient)
+// You can directly access the internal array (the most efficient)
 double[] array = md.GetArray(); // Get the frame and access each element by array[iy * md.XCount + ix]
 
 // Get statistics
-var (min, max) = md.GetMinMaxValues();
+var (min, max) = md.GetValueRange();
 Console.WriteLine($"Value range: [{min:F2}, {max:F2}]");
 ```
 
@@ -204,6 +205,7 @@ Console.WriteLine($"Value range: [{min:F2}, {max:F2}]");
 ```csharp
 using MxPlot.Core;
 using MxPlot.Core.IO.Formats;
+using MxPlot.Core.Processing;
 
 // Create 512×512 images with 10 Z-slices and 20 time points (200 frames total)
 var data = new MatrixData<ushort>(
@@ -242,7 +244,7 @@ For **WinForms / WPF** host applications, initialize Avalonia once at startup an
 
 ```csharp
 // Program.cs (WinForms) — add Avalonia.Win32 + Avalonia.Skia NuGet packages to the host project
-// ⚠️ These packages must match the Avalonia version used by MxPlot.UI.Avalonia (11.3.18).
+// ⚠️ These packages must match the Avalonia version used by MxPlot.UI.Avalonia (11.3.24).
 //    A version mismatch causes a hard crash before Main() is reached.
 AppBuilder.Configure<MxPlotHostApplication>()
     .UseWin32().UseSkia()
@@ -272,16 +274,16 @@ await plotter.SaveAsAsync("output.ome.tif");
 var clone = await plotter.DuplicateAsync(show: true);
 ```
 
-> **Note on Avalonia versions**: `MxPlot.UI.Avalonia` currently targets **Avalonia 11.3.18**.
+> **Note on Avalonia versions**: `MxPlot.UI.Avalonia` currently targets **Avalonia 11.3.24**.
 > Avalonia 11 and Avalonia 12 have significant breaking API changes.
-> When adding `Avalonia.Win32` / `Avalonia.Skia` to a host project, always pin them to the same minor version (`11.3.x`).
+> When adding `Avalonia.Win32` / `Avalonia.Skia` to a host project, always pin them to the same version (`11.3.24`).
 > Avalonia 12 support is planned for a future release.
 
 For **scripts, console tools, and notebook cells** — anything without a pre-existing UI loop — use `MxPlotScriptHost` instead:
 
 ```csharp
 // app.cs — a .NET 10 file-based app (dotnet run app.cs)
-#:package MxPlot@0.8.0
+#:package MxPlot@0.9.0
 
 using MxPlot.Core;
 using MxPlot.UI.Avalonia;
@@ -300,6 +302,17 @@ For advanced usage of `MatrixPlotter`, see the **[MatrixPlotter Usage Guide](./d
 
 ## 📊 Version History
 
+**v0.9.0** (side views of large data, text data import, FITS scaling)
+- 🔭 **Large Data**: The XZ / YZ views of data that is still on disk appear coarse to fine instead of after the whole read. `MatrixData<T>.CopyRegion`, `CopyRow` and `CopyColumn` read part of a frame.
+- 📄 **CSV and Text Data**: The separator and header lines are detected. MxPlot.App can open a file of unknown type as text data, with a preview.
+- 🌌 **FITS**: `BZERO` / `BSCALE` are applied, and `sbyte`, `uint` and `ulong` can be saved.
+- 📈 **ProfilePlotter**: Peak width (FWHM).
+- 💾 **Saving and Crop**: Closing a window that is still saving asks first; the crop panel can set the ROI size by number and reset the offset of a synced crop.
+- 🔌 **For Host Applications**: `MatrixPlotter` has `Saving` / `Saved` events, which can cancel a save, and `IsBusy` to check before overwriting the data.
+- 📖 **Docs**: New [File I/O Guide](./docs/FileIO_Guide.md).
+- ⬆️ **Avalonia 11.3.24**: Updated from 11.3.18. A host application that references Avalonia packages moves them to the same version.
+- ⚠️ **Behavior Changes**: A FITS file that uses scaling is now read with a different element type and its physical values. See [CHANGELOG.md](./CHANGELOG.md) for the full list.
+
 **v0.8.0** (Linked / Live / Sync vocabulary, complex and named values in formulas, MatrixPlotter features)
 - 🔗 **Linked, Live and Sync**: "Sync source data" and "Keep updated" are now **Live update**, and Open Synced View is now **Open Linked View**. A Sync window gains a Sync scales button.
 - 🧮 **Formulas**: Calculator and Create Data compute with complex values and can name values (`result; name = expression`); the formula box takes several lines. Edit Formula is a dialog that stays open, and Update writes into the existing data when its shape is the same.
@@ -308,25 +321,7 @@ For advanced usage of `MatrixPlotter`, see the **[MatrixPlotter Usage Guide](./d
 - 🐞 **Fixes**: A value range with ±Infinity no longer crashes rendering.
 - ⚠️ **Breaking Changes**: `ShowSyncedMatrixPlotter` → `ShowLiveMatrixPlotter`, `PlotSyncInput` → `PlotLiveInput`, and two `MatrixPlotter` members renamed. See [CHANGELOG.md](./CHANGELOG.md) for the full list.
 
-**v0.7.0** (Add-on folders, animated GIF / WebP, Calculator)
-- 📦 **Add-on Folders (New)**: Plugins, file-format extensions and custom LUTs share one layout under each add-on root (`MxPlot.Extensions.*.dll`, a `plugins/` folder and a `LUTs/` folder). MxPlot.App loads every DLL in `plugins/`, and Tools > Open Add-ons Folder shows where they go.
-- 🧩 **Plugin API**: `IMatrixPlotterContext` gains `Title` and `ShowSyncedMatrixPlotter` (a window that follows its source through the plugin's transform); `AppendHistory` is a public extension on `IMatrixData`.
-- 🎞️ **Animated GIF / WebP (New)**: `MxPlot.Extensions.Images` reads `.gif` and `.webp`; an animation loads as frames along a Time axis.
-- 🧮 **Calculator / Create Data (New)**: Processing > Calculator computes new values from a formula of the window's own data and its pixel coordinates, and can follow its source (Sync) with an editable formula. In MxPlot.App, Create Data builds data from a formula, optionally reading other windows (`m1 - m2`) and keeping the result updated from them.
-- 💅 **UI**: A line's profile can start from its left end, its center or a point you drag; ProfilePlotter zooms by dragging a box and takes a fit range from markers on the data and can hold fit parameters at fixed values.
-- 🗂️ **TIFF**: ImageJ-compatible TIFF reads and writes the same pixel types as OME-TIFF and gains LZW compression; Save As offers the format that fits the data's axes first.
-- 🧹 **No CommunityToolkit.Mvvm**: `MxPlot.UI.Avalonia` no longer brings it into host applications.
-- ⚠️ **Breaking Changes**: The missing-value color in a `.mlut` header is now `RRGGBB` (it was read as `BBGGRR`); ImageJ-compatible TIFF now checks `SampleFormat` as well as the bit width. See [CHANGELOG.md](./CHANGELOG.md) for the full list.
-
-**v0.6.0** (Core value-type rework driven by Complex, faster TIFF loading)
-- 🧬 **`ElementType` (New)**: `IMatrixData.ElementType` replaces `ValueType` / `ValueTypeName`; Complex's value modes (Magnitude, Phase, Real, Imaginary…) are defined once in Core and used by rendering, histograms, line profiles and processing.
-- 🌀 **Complex in Processing**: Processing commands and Sync windows read a Complex source in the value mode the window shows, instead of always Magnitude.
-- 🧩 **Custom Structs**: A custom struct must be registered with `MatrixData<T>.Register()` before use (see the [guide](./docs/CustomValueTypes_Guide.md)).
-- 🔗 **Open Synced View (New)**: A second window following the current frame with its own display settings (e.g. Complex phase beside magnitude).
-- 🗂️ **TIFF Loading**: Compressed TIFF decodes in parallel by default; uncompressed multi-IFD TIFF opens as MMF Virtual.
-- ⚠️ **Breaking Changes**: `ValueType` / `ValueTypeName` → `ElementType`; `.mxd` header version 3 (no compatibility path for earlier files); custom structs require registration. See [CHANGELOG.md](./CHANGELOG.md) for the full list.
-
-**v0.5.0 and earlier** — Lazy-decode Virtual backends, unified Processing commands, FFT 2D, Resample, ROI View, Transpose, Composite workflow completion, ColorCoded rendering, the `LinkedView` follower model, `MxPlotScriptHost`, MP4 export, and more. See [CHANGELOG.md](./CHANGELOG.md) for the full history.
+**v0.7.0 and earlier**: see [CHANGELOG.md](./CHANGELOG.md).
 
 ---
 > **⚠️ Note**

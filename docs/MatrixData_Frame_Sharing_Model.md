@@ -284,6 +284,7 @@ Only md3.F0 changes; all others remain intact.
 |----------|-----------------|---------------------|---------------------|----------------------|------------|
 | `Reorder()` | No | Yes | Yes | Yes | **O(1)** |
 | `GetArray()` | No | Yes | — | Yes | O(1) |
+| `CopyRegion()` / `CopyRow()` / `CopyColumn()` | Yes (the region) | No | No | No | O(region) |
 | `SetValueAt()` | No | Yes | — | Yes | O(1) |
 | `Duplicate()` | **Yes** | No | No | No | **O(N)** |
 | `Clone()` | Yes | No | No | No | O(N) |

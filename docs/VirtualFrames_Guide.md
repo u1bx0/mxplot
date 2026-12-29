@@ -2,7 +2,7 @@
 
 **MxPlot.Core — On-demand (Virtual) Frame Storage Architecture**
 
-> Last Updated: 2026-09-15
+> Last Updated: 2026-12-28
 
 *This document covers the design and usage of the Virtual storage layer in MxPlot.Core: the
 generic `VirtualFrames<T>` skeleton, the memory-mapped (MMF) backends built on it, and the
@@ -256,6 +256,27 @@ if (md.GetDiagnosticCacheableList() is VirtualFrames<ushort> vf)
     vf.MaxConcurrentPreloads = 4;
 ```
 
+### Reading part of a frame: `CopyRegion`
+
+Every frame accessor (`GetArray`, `As…`, the `[ix, iy]` indexers, `frames[z]`) returns or goes through the whole `T[]` of a frame. For Virtual data that means a frame buffer is allocated, filled and placed in the cache, even when one row or one column is wanted. Building an XZ or YZ section of a large stack asks for every frame this way, which allocates a frame per frame and pushes the frames being displayed out of the cache.
+
+`MatrixData<T>.CopyRegion` copies a rectangle of one frame into a buffer the caller owns:
+
+```csharp
+// One column of every frame: the YZ section at x
+var yz = new ushort[data.YCount * data.FrameCount];
+Parallel.For(0, data.FrameCount, z =>
+    data.CopyColumn(z, x, 0, data.YCount, yz.AsSpan(z * data.YCount, data.YCount)));
+```
+
+- The region uses array-index coordinates (`PixelRegion`; the same as `GetArray(z)[y * XCount + x]`). The destination is row-major with no padding; `frameIndex = -1` is `ActiveIndex`. `CopyRow` and `CopyColumn` are shorthands.
+- A frame that is already in the cache is read from the cache (this is also what keeps frames modified in a writable source correct). Otherwise `StrippedMmfFrames<T>` reads the rectangle straight from the mapped file, applying the same Y-flip and byte-order rules as a whole-frame read, and does not touch the cache. Other backends read the whole frame, as before.
+- The copy is independent of the frame: it shares nothing, and it does not change the cached value range. Concurrent calls are safe.
+- `VolumeAccessor` uses it for the XZ section of Virtual data, and for the YZ section (and `SliceOrthogonal`) when the cache cannot hold every frame of the volume. When it can, whole frames are read as before, so the first pass fills the cache and later sections come from memory.
+- A backend that can address its source overrides `VirtualFrames<T>.ReadRegion` (return `false` to decline); the default reads the whole frame.
+
+Reading a column still touches every page of a row-major file, so on the first read the disk dominates; the saving is the frame allocation, the copy and the garbage collection, and (for a row) the read volume itself.
+
 ---
 
 ## 4. Creating Virtual-backed MatrixData {#creating-virtual-backed-matrixdata}
@@ -374,6 +395,11 @@ via `MxBinaryFormat` without compression, **no pixel data is copied**. Instead:
 1. Dirty frames are flushed to the MMF.
 2. The underlying file is moved to the destination path (`File.Move` — O(1) on the same volume).
 3. A JSON config trailer is appended and the 20-byte header is back-patched.
+
+If the destination is on another volume (another drive or a network share), step 2 copies the
+backing file instead of moving it, block by block and still without re-encoding any frame. The copy
+is reported through `ProgressReporter`, and a partly written destination file is deleted if it
+fails. The data stays locked until the copy ends: reading a frame from another thread waits for it.
 
 ```csharp
 // Fast-path: file-move + trailer write (no pixel copy regardless of file size)
@@ -539,6 +565,18 @@ current `CacheStrategy` and `CacheCapacity`, grows the capacity for the working 
 restores the saved strategy first, then the capacity via `TrimCacheTo`. This works for any
 `ICacheableFrameList` backend, not only MMF.
 
+When the capacity still cannot hold the volume (all channels of it in Composite mode) and the data
+is memory-mapped, a complete YZ section costs a read of the whole file. `MatrixPlotter` then shows
+it in passes, coarse to fine: every 16th frame first, then every 4th, then all of them. Rows that
+have not been read yet repeat the nearest row that has; nothing is interpolated, and the finished
+section is identical to one read at once. A block of up to 64 neighboring columns is read together
+and kept, so moving X inside it does not read the file again. The XZ section needs one row per frame
+and is read at once. To read sections this way in your own code, see `ProgressiveSliceOperation` in
+the [VolumeAccessor Guide](VolumeAccessor_Guide.md).
+
+Memory-mapped data whose volume fits the capacity but is not all cached yet also shows both sections
+coarse to fine while the frames load into the cache. A projection appears when the load has finished.
+
 ---
 
 ## 10. Known Limitations and Planned Work {#known-limitations}
@@ -554,4 +592,4 @@ restores the saved strategy first, then the capacity via `TrimCacheTo`. This wor
 | TIFF with more than 32,767 frames | ✅ Supported | Frames addressed by IFD offset (`TiffIfdIndex`). |
 | Background preloads racing `WriteDirectly` | ⚠ Open | A frame read before a direct write can land in the cache after it; needs per-frame versioning. |
 | Cache Monitor window | ⚠ MMF only | Lazy-decode data shows the `(Cached NN%)` badge but has no monitor window. |
-| Cross-volume `SaveAs` fast-path | ⚠ Falls back to copy | `File.Move` fails across volumes; `SaveAs` falls back to `MatrixDataSerializer.Save`. |
+| Cross-volume `SaveAs` fast-path | ⚠ Copies the file | A file cannot be moved to another volume, so the backing file is copied as it is, with progress. The time depends on the file size. |

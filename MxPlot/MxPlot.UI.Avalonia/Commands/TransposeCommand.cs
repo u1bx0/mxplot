@@ -30,7 +30,13 @@ namespace MxPlot.UI.Avalonia.Commands
             // The transpose swaps the scale itself, and its dimensions are already right (none for one 2D
             // frame, the Channel axis for a cube, all axes for the whole stack). What is missing is the
             // metadata of the source, which the intermediate that was transposed no longer carries.
-            PrepareResult = (result, ctx) => result.CopyPropertiesFrom(ctx.Source, copyScale: false, copyDimensions: false),
+            // CopyPropertiesFrom also copies the units, so they are swapped after it.
+            PrepareResult = (result, ctx) =>
+            {
+                result.CopyPropertiesFrom(ctx.Source, copyScale: false, copyDimensions: false);
+                result.XUnit = ctx.Source.YUnit;
+                result.YUnit = ctx.Source.XUnit;
+            },
             OnResultReady = (host, result, ctx) => CarryOverlays(host, result, ctx.Source),
             HistoryLabel = "Transpose",
             HistoryDetail = ctx =>

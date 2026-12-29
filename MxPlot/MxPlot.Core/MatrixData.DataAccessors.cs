@@ -162,6 +162,41 @@ namespace MxPlot.Core
         }
 
         /// <summary>
+        /// Copies a rectangle of one frame into <paramref name="dst"/> (row-major, no padding), without handing out
+        /// the frame array. For file-backed (Virtual) data the rectangle is read straight from the source, so
+        /// the frame is neither allocated nor placed in the cache; for in-memory data it is a plain copy.
+        /// </summary>
+        /// <remarks>
+        /// Unlike <see cref="GetArray(int)"/>, the result is a copy owned by the caller: it shares nothing with the
+        /// frame and does not affect the cached value range. The region uses array-index coordinates (see
+        /// <see cref="PixelRegion"/>). Safe to call from several threads at once, e.g. one frame per task.
+        /// </remarks>
+        /// <param name="frameIndex">Frame to read; <c>-1</c> means <see cref="ActiveIndex"/>.</param>
+        /// <param name="region">Rectangle to copy.</param>
+        /// <param name="dst">Destination; must hold at least <see cref="PixelRegion.Count"/> elements.</param>
+        /// <exception cref="ArgumentOutOfRangeException">The frame index or the region is out of range.</exception>
+        /// <exception cref="ArgumentException"><paramref name="dst"/> is too small.</exception>
+        public void CopyRegion(int frameIndex, PixelRegion region, Span<T> dst)
+        {
+            if (frameIndex == -1) frameIndex = ActiveIndex;
+            if ((uint)frameIndex >= (uint)FrameCount)
+                throw new ArgumentOutOfRangeException(nameof(frameIndex));
+            FrameRegionReader.Copy(_arrayList, frameIndex, XCount, YCount, region, dst);
+        }
+
+        /// <inheritdoc cref="CopyRegion(int, PixelRegion, Span{T})"/>
+        public void CopyRegion(int frameIndex, int x, int y, int width, int height, Span<T> dst)
+            => CopyRegion(frameIndex, new PixelRegion(x, y, width, height), dst);
+
+        /// <summary>Copies <paramref name="count"/> elements of row <paramref name="y"/>, starting at column <paramref name="x"/>.</summary>
+        public void CopyRow(int frameIndex, int y, int x, int count, Span<T> dst)
+            => CopyRegion(frameIndex, new PixelRegion(x, y, count, 1), dst);
+
+        /// <summary>Copies <paramref name="count"/> elements of column <paramref name="x"/>, starting at row <paramref name="y"/>.</summary>
+        public void CopyColumn(int frameIndex, int x, int y, int count, Span<T> dst)
+            => CopyRegion(frameIndex, new PixelRegion(x, y, 1, count), dst);
+
+        /// <summary>
         /// Set the array for the specified frame. If the instance of the provied srcArray is different from the internal array, the data will be copied.
         /// </summary>
         /// <param name="srcArray"></param>

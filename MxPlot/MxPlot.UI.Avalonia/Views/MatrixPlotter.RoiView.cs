@@ -1,4 +1,4 @@
-using MxPlot.Core;
+﻿using MxPlot.Core;
 using MxPlot.Core.Processing;
 using MxPlot.UI.Avalonia.Controls;
 using MxPlot.UI.Avalonia.Overlays;
@@ -190,6 +190,9 @@ namespace MxPlot.UI.Avalonia.Views
         /// </summary>
         private void OnSideViewMatrixDataChanged(MxView view)
         {
+            // Rows not read yet are copies of their neighbors: wait for SectionCompleted.
+            if (_orthoController.ShowsPartialSection(view)) return;
+
             foreach (var obj in view.OverlayManager.Objects)
                 if (obj is BoundingBoxBase bbox)
                     RefreshCachedStatistics(bbox);

@@ -31,7 +31,7 @@ It runs on **Windows, macOS, and Linux** via Avalonia UI and requires no WinForm
 | `MxView` | Low-level Avalonia surface control — pan, zoom, bitmap rendering via SkiaSharp |
 | `MxPlotHostApplication` | Minimal Avalonia `Application` for hosting MxPlot inside non-Avalonia apps (WinForms, console, etc.) |
 | Overlay system | Interactive shapes drawn over the bitmap — created via right-click context menu or programmatically |
-| `ProfilePlotter` | Live line-profile plot window, auto-updated on geometry change |
+| `ProfilePlotter` | Live line-profile plot window, auto-updated on geometry change; curve fitting and peak width (FWHM) |
 | `OverlayPropertyDialog` | Per-object pen/geometry editor |
 | `OrthogonalPanel` | Side-by-side orthogonal slice views for 3-D / multi-frame data |
 | Calculator | **Processing > Calculator** computes new values from a formula — see the [Calculator and Formula Guide](https://github.com/u1bx0/mxplot/blob/master/docs/Calculator_Formula_Guide.md) |

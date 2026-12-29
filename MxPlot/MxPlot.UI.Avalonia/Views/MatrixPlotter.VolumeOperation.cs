@@ -162,6 +162,20 @@ namespace MxPlot.UI.Avalonia.Views
         {
             if (_currentData is not { IsVirtual: true } data) return;
 
+            // Volume mode preloads and protects every frame of the target axis, which only pays off when the
+            // cache can hold them all. When it cannot, the preload would only churn the cache and compete
+            // with the section reads for the same file, so the data stays under its normal strategy.
+            if (targetAxis != null && !VolumeFitsInCache(data, targetAxis, compositeAxis))
+            {
+                targetAxis = null;
+                compositeAxis = null;
+            }
+
+            // Nothing to undo when Volume mode was never entered: the strategy and capacity are the ones
+            // the data came with (possibly a backend-specific strategy that must not be replaced).
+            if (targetAxis == null && data.CacheStrategy is not DimensionStrategy { Mode: DimensionStrategy.CacheMode.Volume })
+                return;
+
             if (targetAxis != null)
             {
                 // Grow (never shrink here) the cache to the Volume-mode working set -- every frame
@@ -195,21 +209,12 @@ namespace MxPlot.UI.Avalonia.Views
                         cacheable.CacheCapacity = grown;
                 }
 
-                if (data.CacheStrategy is DimensionStrategy ds)
+                // Always a new instance: a strategy resolves its axes against the DimensionStructure it was
+                // created with, and DefineDimensions (e.g. promoting an axis to a ColorAxis) replaces that.
+                data.CacheStrategy = new DimensionStrategy(data.Dimensions, targetAxis, compositeAxis)
                 {
-                    ds.TargetAxis = targetAxis;
-                    ds.CompositeAxis = compositeAxis;
-                    ds.Mode = DimensionStrategy.CacheMode.Volume;
-                    ds.SetTargetChannels([]);
-                }
-                else
-                {
-                    var st = new DimensionStrategy(data.Dimensions, targetAxis, compositeAxis)
-                    {
-                        Mode = DimensionStrategy.CacheMode.Volume
-                    };
-                    data.CacheStrategy = st;
-                }
+                    Mode = DimensionStrategy.CacheMode.Volume
+                };
             }
             else
             {
@@ -235,12 +240,37 @@ namespace MxPlot.UI.Avalonia.Views
         }
 
         /// <summary>
+        /// Decides the cache strategy again for the orthogonal view on screen, if any. Entering or leaving Composite
+        /// changes how many frames a section needs, and with that whether they fit the cache.
+        /// </summary>
+        private void ReapplyCacheStrategyForOrthogonalView()
+        {
+            if (_orthoController.ActiveAxisName is { } name && _currentData?.Axes.FindAxis(name) is { } axis)
+                ApplyCacheStrategy(axis, ResolveCompositeAxisForCacheStrategy());
+        }
+
+        /// <summary>
         /// The virtual dataset's <c>CacheCapacity</c> as it was just before the first time
         /// <see cref="ApplyCacheStrategy"/> grew it for Volume mode, so it can be restored (and the
         /// extra memory released via <see cref="ICacheableFrameList.TrimCacheTo"/>) once orthogonal
         /// viewing ends. -1 means "not currently elevated / nothing to restore".
         /// </summary>
         private int _preVolumeModeCacheCapacity = -1;
+
+        /// <summary>
+        /// True when the cache of <paramref name="data"/> can be grown to hold every frame of the Volume-mode
+        /// working set (every frame along <paramref name="targetAxis"/>, times every value of
+        /// <paramref name="compositeAxis"/> if any), within the Volume-mode memory budget.
+        /// </summary>
+        private static bool VolumeFitsInCache(IMatrixData data, Axis targetAxis, Axis? compositeAxis)
+        {
+            if (data.GetDiagnosticCacheableList() is not { } cacheable) return true;
+
+            long frameSizeBytes = (long)data.XCount * data.YCount * data.ElementSize;
+            int idealVolumeFrames = targetAxis.Count * Math.Max(1, compositeAxis?.Count ?? 1);
+            int grown = VirtualCachePolicy.ComputeCapacity(frameSizeBytes, idealVolumeFrames, VirtualCachePolicy.VolumeModeMemoryBudgetFraction);
+            return Math.Max(cacheable.CacheCapacity, grown) >= idealVolumeFrames;
+        }
 
         /// <summary>
         /// The virtual dataset's <see cref="ICacheableFrameList.CacheStrategy"/> as it was just

@@ -104,6 +104,36 @@ namespace MxPlot.Core.IO.Formats
         /// <exception cref="InvalidDataException">Thrown if CSV format is invalid or conversion fails.</exception>
         public static MatrixData<T> Load<T>(string path, string separator = ",", bool flipY = true)
             where T : unmanaged
+            => LoadLines(path, lines => CreateFrom<T>(lines, separator, flipY));
+
+        /// <summary>
+        /// Loads a delimited text file whose layout is known, e.g. from <see cref="CsvLayout.Detect(IReadOnlyList{string})"/>.
+        /// </summary>
+        /// <typeparam name="T">The target data type (must be unmanaged).</typeparam>
+        /// <param name="path">The file path to load from.</param>
+        /// <param name="layout">The separator and the position of the first data row.</param>
+        /// <param name="flipY">If true, flips Y-axis (assumes top-left origin, default: true).</param>
+        /// <exception cref="InvalidDataException">Thrown if the file has no data row or conversion fails.</exception>
+        public static MatrixData<T> Load<T>(string path, CsvLayout layout, bool flipY = true)
+            where T : unmanaged
+            => LoadLines(path, lines => CreateFrom<T>(lines, layout, flipY));
+
+        /// <summary>
+        /// Loads a file with the layout detected from its content, or with a plain comma as the
+        /// separator if no layout is found.
+        /// </summary>
+        internal static MatrixData<T> LoadDetected<T>(string path, bool flipY)
+            where T : unmanaged
+            => LoadLines(path, lines => CreateFromDetected<T>(lines, flipY));
+
+        internal static MatrixData<T> CreateFromDetected<T>(string[] lines, bool flipY)
+            where T : unmanaged
+            => CsvLayout.Detect(lines) is { } layout
+                ? CreateFrom<T>(lines, layout, flipY)
+                : CreateFrom<T>(lines, ",", flipY);
+
+        private static MatrixData<T> LoadLines<T>(string path, Func<string[], MatrixData<T>> create)
+            where T : unmanaged
         {
             if (string.IsNullOrEmpty(path)) 
                 throw new ArgumentNullException(nameof(path));
@@ -112,9 +142,7 @@ namespace MxPlot.Core.IO.Formats
 
             try
             {
-                // First pass: determine dimensions
-                var lines = File.ReadAllLines(path);
-                return CreateFrom<T>(lines, separator, flipY);
+                return create(File.ReadAllLines(path));
             }
             catch (InvalidDataException)
             {
@@ -252,6 +280,71 @@ namespace MxPlot.Core.IO.Formats
                 md.Metadata["CSV_HEADER"] = header;
             return md;
         }
+
+        /// <summary>
+        /// Creates a new MatrixData instance from the lines of a delimited text file with a known layout.
+        /// </summary>
+        /// <remarks>
+        /// The lines before the first data row are kept as they are in the <c>CSV_HEADER</c> metadata.
+        /// After them, blank lines, comments (<c>#</c>, <c>%</c>, <c>//</c>) and lines of text are skipped.
+        /// A field that cannot be read becomes NaN (0 for integer types); fields missing at the end of
+        /// a row are 0.
+        /// </remarks>
+        /// <exception cref="InvalidDataException">Thrown if there is no data row after the header.</exception>
+        public static MatrixData<T> CreateFrom<T>(string[] lines, CsvLayout layout, bool flipY = true)
+            where T : unmanaged
+        {
+            ArgumentNullException.ThrowIfNull(lines);
+            ArgumentNullException.ThrowIfNull(layout);
+
+            int headerLines = Math.Clamp(layout.HeaderLines, 0, lines.Length);
+            var rows = new List<string[]>();
+            int xCount = 0;
+            for (int i = headerLines; i < lines.Length; i++)
+            {
+                if (layout.SplitDataRow(lines[i]) is not { } fields)
+                    continue;
+                int count = fields.Length;
+                while (fields[count - 1].Length == 0) // a data row has at least one value
+                    count--;
+                xCount = Math.Max(xCount, count);
+                rows.Add(fields);
+            }
+            if (rows.Count == 0)
+                throw new InvalidDataException("No rows of numbers were found.");
+
+            int yCount = rows.Count;
+            bool isInteger = typeof(T) == typeof(byte) || typeof(T) == typeof(sbyte)
+                || typeof(T) == typeof(short) || typeof(T) == typeof(ushort)
+                || typeof(T) == typeof(int) || typeof(T) == typeof(uint)
+                || typeof(T) == typeof(long) || typeof(T) == typeof(ulong);
+            var array = new T[xCount * yCount];
+            for (int iy = 0; iy < yCount; iy++)
+            {
+                var fields = rows[iy];
+                int count = Math.Min(fields.Length, xCount);
+                while (count > 0 && fields[count - 1].Length == 0)
+                    count--;
+                int offset = (flipY ? yCount - 1 - iy : iy) * xCount;
+                for (int ix = 0; ix < count; ix++)
+                {
+                    if (!CsvLayout.TryParseValue(fields[ix], out double value))
+                        value = double.NaN;
+                    if (isInteger && double.IsNaN(value))
+                        value = 0;
+                    array[offset + ix] = (T)Convert.ChangeType(value, typeof(T));
+                }
+            }
+
+            var md = new MatrixData<T>(xCount, yCount, array);
+            var header = new StringBuilder();
+            for (int i = 0; i < headerLines; i++)
+                header.AppendLine(lines[i]);
+            var headerText = header.ToString();
+            if (!string.IsNullOrWhiteSpace(headerText))
+                md.Metadata["CSV_HEADER"] = headerText;
+            return md;
+        }
     }
 
     /// <summary>
@@ -268,7 +361,23 @@ namespace MxPlot.Core.IO.Formats
 
         public IReadOnlyList<string> Extensions { get; } = [".csv"];
 
-        public string Separator { get; set; } = ",";
+        private string? _separator;
+
+        /// <summary>
+        /// The separator between values. Reading detects the separator and the header lines from the
+        /// content unless this property or <see cref="Layout"/> is set; writing uses "," by default.
+        /// </summary>
+        public string Separator
+        {
+            get => _separator ?? ",";
+            set => _separator = value;
+        }
+
+        /// <summary>
+        /// The layout to read with, or <c>null</c> (default) to detect it. Takes precedence over
+        /// <see cref="Separator"/> when reading; not used when writing.
+        /// </summary>
+        public CsvLayout? Layout { get; set; }
 
         public bool FlipY { get; set; } = true;
 
@@ -285,7 +394,11 @@ namespace MxPlot.Core.IO.Formats
 
         public MatrixData<T> Read<T>(string path) where T : unmanaged
         {
-            return CsvHandler.Load<T>(path, Separator, FlipY);
+            if (Layout != null)
+                return CsvHandler.Load<T>(path, Layout, FlipY);
+            return _separator != null
+                ? CsvHandler.Load<T>(path, _separator, FlipY)
+                : CsvHandler.LoadDetected<T>(path, FlipY);
         }
 
         /// <summary>
@@ -295,20 +408,23 @@ namespace MxPlot.Core.IO.Formats
         /// <returns></returns>
         public IMatrixData Read(string path)
         {
-            return CsvHandler.Load(path, Separator, FlipY);
+            return Read<double>(path);
         }
 
         public MatrixData<T> ReadFromString<T>(string content) where T : unmanaged
         {
             var lines = content.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-            return CsvHandler.CreateFrom<T>(lines, Separator, FlipY);
+            if (Layout != null)
+                return CsvHandler.CreateFrom<T>(lines, Layout, FlipY);
+            return _separator != null
+                ? CsvHandler.CreateFrom<T>(lines, _separator, FlipY)
+                : CsvHandler.CreateFromDetected<T>(lines, FlipY);
         }
         
         public IMatrixData ReadFromString(string content)
         {
             // Mirror the non-generic Load overload which defaults to double
-            var lines = content.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-            return CsvHandler.CreateFrom<double>(lines, Separator, FlipY);
+            return ReadFromString<double>(content);
         }
     }
 }

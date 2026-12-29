@@ -40,7 +40,7 @@ namespace MxPlot.UI.Avalonia
     /// <code>
     /// // script.cs  —  dotnet run script.cs
     /// #:package MxPlot@0.3.0
-    /// #:package Avalonia.Desktop@11.3.18
+    /// #:package Avalonia.Desktop@11.3.24
     ///
     /// using MxPlot.Core;
     /// using MxPlot.Core.Imaging;

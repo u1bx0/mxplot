@@ -150,6 +150,7 @@ flowchart LR
 | メソッド | ゼロコピー | 制約 | 説明 |
 |---|---|---|---|
 | `CreateProjection<T>(axis, mode)` | ✗ Deep only | `INumber<T>, IMinMaxValue<T>` 必須 | MIP / MinIP / AIP 投影。X/Y/Z 軸の3方向に対応 |
+| `Apply(new ProgressiveSliceOperation(axis, index))` | ✗ Deep only | X / Y のみ | ファイル上のデータの XZ / YZ 断面を、粗いほうから段階的に読む |
 
 ---
 
@@ -220,6 +221,7 @@ MatrixData<T> src                   MatrixData<T> result (shallow)
 | 全フレームを1枚に統合（Mean, Max など） | `Reduce(EntireReducerFunc)` | Deep |
 | 指定軸を削除して次元削減 | `Reduce(targetAxisName, ReducerFunc)` | Deep |
 | 矩形 ROI の切り出し | `Crop` / `CropByCoordinates` / `CropCenter` | Deep |
+| 1フレームの一部を自分のバッファに読む | `CopyRegion` / `CopyRow` / `CopyColumn` | Deep |
 | 3D 直交断面の高速更新 | `VolumeAccessor.SliceOrthogonal`（バッファ再利用） | △ |
 | 視点変換（XY → YZ 積層など） | `VolumeAccessor.Restack(ViewFrom, LoadingMode)`（In-Memory/Virtual選択・進捗・キャンセル対応） | Deep |
 | MIP / MinIP / AIP 投影 | `VolumeAccessor.CreateProjection<T>` | Deep |

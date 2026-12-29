@@ -327,6 +327,12 @@ namespace MxPlot.Core.IO
         /// </remarks>
         public virtual bool IsReadOnly => true;
 
+        /// <summary>True when the frame at <paramref name="index"/> is in the cache. Does not touch the LRU order.</summary>
+        internal bool IsCached(int index)
+        {
+            lock (_cacheLock) return _cache.ContainsKey(index);
+        }
+
         public virtual T[] this[int index]
         {
             get
@@ -427,6 +433,56 @@ namespace MxPlot.Core.IO
         /// or <see langword="null"/> if the operation was cancelled.
         /// </returns>
         protected abstract T[]? ReadFrame(int index, CancellationToken ct);
+
+        /// <summary>
+        /// Copies a rectangle of frame <paramref name="frameIndex"/> into <paramref name="dst"/> (row-major, no padding).
+        /// </summary>
+        /// <remarks>
+        /// A frame already in the cache is read from the cache. Otherwise a subclass that can address the source
+        /// directly (see <see cref="ReadRegion"/>) serves the rectangle without allocating the frame or touching the
+        /// cache, so a read of one row or column from many frames neither costs a frame buffer per frame nor evicts
+        /// the frames being displayed. Any other subclass reads the whole frame through the indexer, as
+        /// <c>this[frameIndex]</c> does. The region and the frame size use the coordinates of the frame array.
+        /// Safe to call from several threads at once.
+        /// </remarks>
+        /// <param name="frameIndex">Zero-based frame index.</param>
+        /// <param name="frameWidth">Width of the frame in elements.</param>
+        /// <param name="frameHeight">Height of the frame in elements.</param>
+        /// <param name="region">Rectangle to copy.</param>
+        /// <param name="dst">Destination; must hold at least <see cref="PixelRegion.Count"/> elements.</param>
+        public void CopyRegion(int frameIndex, int frameWidth, int frameHeight, PixelRegion region, Span<T> dst)
+        {
+            if (IsDisposed) throw new ObjectDisposedException(GetType().Name);
+            if ((uint)frameIndex >= (uint)Count) throw new ArgumentOutOfRangeException(nameof(frameIndex));
+            region.Validate(frameWidth, frameHeight, dst.Length);
+
+            // Dirty frames of a writable source live only in the cache until they are written back,
+            // so the cache must be consulted before the source. The LRU order is left untouched.
+            T[]? cached;
+            lock (_cacheLock)
+            {
+                _cache.TryGetValue(frameIndex, out cached);
+            }
+            if (cached != null)
+            {
+                FrameRegionReader.CopyFromArray(cached, frameWidth, frameHeight, region, dst);
+                return;
+            }
+
+            if (ReadRegion(frameIndex, frameWidth, frameHeight, region, dst))
+                return;
+
+            FrameRegionReader.CopyFromArray(this[frameIndex], frameWidth, frameHeight, region, dst);
+        }
+
+        /// <summary>
+        /// Override point for <see cref="CopyRegion"/>: reads the rectangle straight from the source into
+        /// <paramref name="dst"/> without creating the frame array and without using the cache. Return
+        /// <see langword="false"/>, leaving <paramref name="dst"/> unspecified, when the rectangle cannot be served
+        /// that way; the caller then reads the whole frame instead. Called concurrently; the arguments are validated.
+        /// </summary>
+        protected virtual bool ReadRegion(int frameIndex, int frameWidth, int frameHeight, PixelRegion region, Span<T> dst)
+            => false;
 
         // ── IFrameKeyProvider<T> ─────────────────────────────────────────────
         // Trivial default: no physical-frame deduplication (every logical index gets its own,

@@ -469,8 +469,8 @@ namespace MxPlot.App.ViewModels
                 var loadMode = mode.Value;
 
                 var reader = FormatRegistry.CreateReader(path)
-                    ?? throw new NotSupportedException(
-                        $"No reader registered for '{Path.GetExtension(path)}'.");
+                    ?? await owner.ResolveTextReaderAsync(path);
+                if (reader == null) return; // user cancelled
 
                 // A large GIF / animated WebP expands to far more memory than its file size suggests,
                 // so the user chooses between every frame and the first frame only.
@@ -554,7 +554,27 @@ namespace MxPlot.App.ViewModels
                        ?? windows[0].Screens.Primary;
             if (screen == null) return;
 
+            if (DashboardWindow is { WindowState: WindowState.Normal } dashboard)
+                MoveDashboardToLeftEdge(dashboard, screen);
+
             SmartTileWindows(windows, DashboardWindow, screen);
+        }
+
+        /// <summary>
+        /// Docks the dashboard near the left edge of <paramref name="screen"/>'s working area, which
+        /// excludes a taskbar docked there. The height is kept, clamped into the working area in case
+        /// the dashboard comes from another screen.
+        /// </summary>
+        internal static void MoveDashboardToLeftEdge(Window dashboard, Avalonia.Platform.Screen screen)
+        {
+            const double LeftMargin = 16.0;
+
+            var wb = screen.WorkingArea;
+            int height = (int)(dashboard.Bounds.Height * screen.Scaling);
+            int maxY = Math.Max(wb.Y, wb.Y + wb.Height - height);
+            dashboard.Position = new PixelPoint(
+                wb.X + (int)(LeftMargin * screen.Scaling),
+                Math.Clamp(dashboard.Position.Y, wb.Y, maxY));
         }
 
         private static void SmartTileWindows(IList<Window> windows, Window? dashboardWindow, Avalonia.Platform.Screen screen)

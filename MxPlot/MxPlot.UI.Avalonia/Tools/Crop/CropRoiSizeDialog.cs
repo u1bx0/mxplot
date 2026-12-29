@@ -6,7 +6,7 @@ using MxPlot.UI.Avalonia.Helpers;
 using System;
 using System.Threading.Tasks;
 
-namespace MxPlot.UI.Avalonia.Views
+namespace MxPlot.UI.Avalonia.Tools
 {
     /// <summary>
     /// A compact dialog for directly setting the width and height of a ROI (or Z start/count).
@@ -82,8 +82,9 @@ namespace MxPlot.UI.Avalonia.Views
             _linkHeightMaxToWidth = linkHeightMaxToWidth;
 
             Title = "ROI Size";
-            Width = 210;
-            SizeToContent = SizeToContent.Height;
+            // Wide enough for the usual labels; a long axis name widens the dialog.
+            MinWidth = 210;
+            SizeToContent = SizeToContent.WidthAndHeight;
             CanResize = false;
             CanMaximize = false;
             CanMinimize = false;
@@ -144,8 +145,7 @@ namespace MxPlot.UI.Avalonia.Views
             _widthNud.LostFocus += (_, _) => { if (!_isPixelMode) SyncFromPixels(); };
             _heightNud.LostFocus += (_, _) => { if (!_isPixelMode) SyncFromPixels(); };
 
-            panel.Children.Add(MakeNudRow(_widthLabel, _widthNud, _widthUnit));
-            panel.Children.Add(MakeNudRow(_heightLabel, _heightNud, _heightUnit));
+            panel.Children.Add(MakeNudGrid());
             panel.Children.Add(ControlFactory.MakeSep(new Thickness(0, 2)));
 
             var okBtn = new Button
@@ -187,19 +187,37 @@ namespace MxPlot.UI.Avalonia.Views
             return panel;
         }
 
-        private static Control MakeNudRow(string label, NumericUpDown nud, TextBlock unit)
+        // One grid for both rows, so that the label column takes the longer label and the boxes stay aligned.
+        private Grid MakeNudGrid()
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            row.Children.Add(new TextBlock
+            var grid = new Grid
             {
-                Text = label,
-                FontSize = 11,
-                Width = 48,
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-            row.Children.Add(nud);
-            row.Children.Add(unit);
-            return row;
+                ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto"),
+                RowDefinitions = new RowDefinitions("Auto,Auto"),
+                ColumnSpacing = 4,
+                RowSpacing = 6,
+            };
+            AddRow(0, _widthLabel, _widthNud, _widthUnit);
+            AddRow(1, _heightLabel, _heightNud, _heightUnit);
+            return grid;
+
+            void AddRow(int row, string label, NumericUpDown nud, TextBlock unit)
+            {
+                var text = new TextBlock
+                {
+                    Text = label,
+                    FontSize = 11,
+                    MinWidth = 48,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                Control[] cells = [text, nud, unit];
+                for (int column = 0; column < cells.Length; column++)
+                {
+                    Grid.SetRow(cells[column], row);
+                    Grid.SetColumn(cells[column], column);
+                    grid.Children.Add(cells[column]);
+                }
+            }
         }
 
         // ── Sync ──────────────────────────────────────────────────────────────
@@ -301,8 +319,8 @@ namespace MxPlot.UI.Avalonia.Views
                     {
                         var screenTL = owner.PointToScreen(topLeft.Value);
                         Position = new PixelPoint(
-                            screenTL.X + (int)((hc.Bounds.Width  - Width)  / 2),
-                            screenTL.Y + (int)((hc.Bounds.Height - Height) / 2));
+                            screenTL.X + (int)((hc.Bounds.Width  - Bounds.Width)  / 2),
+                            screenTL.Y + (int)((hc.Bounds.Height - Bounds.Height) / 2));
                     }
                 };
             }

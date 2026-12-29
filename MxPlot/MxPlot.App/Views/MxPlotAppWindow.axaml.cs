@@ -106,6 +106,13 @@ namespace MxPlot.App.Views
         private bool _adjustingOverlap = false;
 
         /// <summary>
+        /// The plot window activated last, and the different one activated before it. The dashboard
+        /// keeps clear of both, as they are the pair the user is likely switching between.
+        /// </summary>
+        private Window? _lastPlotWindow;
+        private Window? _previousPlotWindow;
+
+        /// <summary>
         /// Set to <see langword="true"/> just before activating a window from the dashboard list,
         /// so that <see cref="OnAnyAppWindowActivated"/> knows to skip the dashboard-dodge path
         /// (the list-click path handles repositioning via <see cref="TryAvoidDashboardOverlap"/> instead),
@@ -492,19 +499,22 @@ namespace MxPlot.App.Views
                 return;
             }
 
-            var unsaved = ViewModel.ManagedWindows
-                .OfType<MatrixPlotterListItemViewModel>()
-                .Where(vm => vm.HasUnsavedChanges)
+            // Exiting would cut off a file that is still being written.
+            var saving = ViewModel.ManagedWindows
+                .Where(item => item.Window is MatrixPlotter { IsSaving: true })
                 .ToList();
+            bool hasUnsaved = ViewModel.ManagedWindows
+                .OfType<MatrixPlotterListItemViewModel>()
+                .Any(vm => vm.HasUnsavedChanges);
 
-            // If there are no unsaved changes, proceed with normal shutdown
-            if (unsaved.Count == 0)
+            // If there is nothing to ask about, proceed with normal shutdown
+            if (saving.Count == 0 && !hasUnsaved)
             {
                 base.OnClosing(e);
                 return;
             }
 
-            // Unsaved changes exist: cancel the OS-level close request to show the dialog
+            // Cancel the OS-level close request to show the dialogs
             e.Cancel = true;
 
             // Prevent re-entrancy (e.g., if the user spams Cmd+Q or the close button)
@@ -523,8 +533,17 @@ namespace MxPlot.App.Views
                     }
                 }
 
-                var titles = unsaved.Select(vm => vm.FileName).ToList();
-                bool discard = await UnsavedChangesConfirmDialog.ShowAsync(this, titles);
+                if (saving.Count > 0
+                    && !await UnsavedChangesConfirmDialog.ShowSavingAsync(this, saving.Select(vm => vm.FileName).ToList()))
+                    return;
+
+                // Collected here because a save may have finished while the first dialog was open.
+                var titles = ViewModel.ManagedWindows
+                    .OfType<MatrixPlotterListItemViewModel>()
+                    .Where(vm => vm.HasUnsavedChanges)
+                    .Select(vm => vm.FileName)
+                    .ToList();
+                bool discard = titles.Count == 0 || await UnsavedChangesConfirmDialog.ShowAsync(this, titles);
 
                 if (discard)
                 {
@@ -536,6 +555,7 @@ namespace MxPlot.App.Views
                         if (item.Window is MatrixPlotter p)
                         {
                             p.SuppressCloseConfirmation = true;
+                            p.AllowCloseWhileSaving = true;
                         }
                     }
 
@@ -647,11 +667,17 @@ namespace MxPlot.App.Views
         private void OnAnyAppWindowActivated(object? sender, EventArgs e)
         {
             Topmost = true;
-            if (sender is Window activatedWindow && activatedWindow != this && !_activatingFromList)
+            if (sender is not Window activatedWindow || activatedWindow == this) return;
+
+            // Recorded for list-driven activations too, so the pair reflects what the user looked at.
+            if (activatedWindow != _lastPlotWindow)
             {
-                var w3 = activatedWindow;
-                Dispatcher.UIThread.Post(() => TryDodgeDashboardFromPlotWindow(w3), DispatcherPriority.Background);
+                _previousPlotWindow = _lastPlotWindow;
+                _lastPlotWindow = activatedWindow;
             }
+
+            if (!_activatingFromList)
+                Dispatcher.UIThread.Post(() => TryDodgeDashboardFromPlotWindow(activatedWindow), DispatcherPriority.Background);
         }
 
         // ── Overlap avoidance helpers ──────────────────────────────────────────
@@ -708,8 +734,10 @@ namespace MxPlot.App.Views
         }
 
         /// <summary>
-        /// When a plot window gains focus directly, moves the dashboard to the left or right
-        /// of that window if they overlap (X-axis only).
+        /// When a plot window gains focus directly and the dashboard overlaps it, moves the dashboard
+        /// horizontally to the leftmost place that covers neither that window nor the one active before
+        /// it, so that switching back and forth between the two does not move the dashboard again.
+        /// Without such a place, it retreats to the left edge of the screen even if it still overlaps.
         /// Skips during sync, maximised/fullscreen states, or when avoidance is disabled.
         /// </summary>
         private void TryDodgeDashboardFromPlotWindow(Window plotWindow)
@@ -733,23 +761,32 @@ namespace MxPlot.App.Views
             var wb = screen.WorkingArea;
             var screenRect = new Rect(wb.X / sc, wb.Y / sc, wb.Width / sc, wb.Height / sc);
             var dashRect = new Rect(Position.X / sc, Position.Y / sc, Bounds.Width, Bounds.Height);
-            var plotRect = new Rect(plotWindow.Position.X / sc, plotWindow.Position.Y / sc,
-                plotWindow.Bounds.Width, plotWindow.Bounds.Height);
+            Rect RectOf(Window w) => new(w.Position.X / sc, w.Position.Y / sc, w.Bounds.Width, w.Bounds.Height);
 
+            var plotRect = RectOf(plotWindow);
             if (!dashRect.Intersects(plotRect)) return;
 
+            var keepClear = new List<Rect> { plotRect };
+            if (_previousPlotWindow is { IsVisible: true, WindowState: WindowState.Normal } previous
+                && previous != plotWindow)
+                keepClear.Add(RectOf(previous));
+
             const double Gap = 8.0;
+            const double EdgeMargin = 16.0;
 
-            double leftX = plotRect.Left - Gap - dashRect.Width;
-            double leftOverflow = Math.Max(0, screenRect.Left - leftX);
+            double leftEdgeX = screenRect.Left + EdgeMargin;
+            double rightEdgeX = screenRect.Right - EdgeMargin - dashRect.Width;
 
-            double rightX = plotRect.Right + Gap;
-            double rightOverflow = Math.Max(0, rightX + dashRect.Width - screenRect.Right);
-
-            double newX = leftOverflow <= rightOverflow
-                ? Math.Max(screenRect.Left, leftX)
-                : Math.Min(screenRect.Right - dashRect.Width, rightX);
-            newX = Math.Max(screenRect.Left, Math.Min(newX, screenRect.Right - dashRect.Width));
+            // Candidates: both screen edges and both sides of each window to keep clear.
+            double newX = keepClear
+                .SelectMany(r => new[] { r.Left - Gap - dashRect.Width, r.Right + Gap })
+                .Append(leftEdgeX)
+                .Append(rightEdgeX)
+                .Where(x => x >= leftEdgeX && x <= rightEdgeX)
+                .Order()
+                .Where(x => !keepClear.Any(r => r.Intersects(dashRect.WithX(x))))
+                .DefaultIfEmpty(leftEdgeX)
+                .First();
 
             _adjustingOverlap = true;
             try { Position = new PixelPoint((int)(newX * sc), Position.Y); }

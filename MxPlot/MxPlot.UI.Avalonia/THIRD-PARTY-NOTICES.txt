@@ -9,7 +9,7 @@ for their open-source contributions.
 -------------------------------------------------------------------------
 1. Avalonia UI and related packages
 -------------------------------------------------------------------------
-Components: Avalonia; Avalonia.Fonts.Inter; Avalonia.Themes.Fluent; (versions: 11.3.11)
+Components: Avalonia; Avalonia.Fonts.Inter; Avalonia.Themes.Fluent; (versions: 11.3.24)
 License: MIT License
 Copyright: Copyright (c) AvaloniaUI OÜ. All rights reserved.
 

@@ -14,17 +14,18 @@ namespace MxPlot.App.Views
     /// </summary>
     internal sealed class UnsavedChangesConfirmDialog : Window
     {
-        private UnsavedChangesConfirmDialog(IReadOnlyList<string> titles, string actionLabel = "Don't Save")
+        private UnsavedChangesConfirmDialog(IReadOnlyList<string> titles, string actionLabel = "Don't Save",
+            string title = "Unsaved Changes", string? message = null, string cancelLabel = "Cancel")
         {
-            Title = "Unsaved Changes";
+            Title = title;
             CanResize = false;
             SizeToContent = SizeToContent.WidthAndHeight;
             MinWidth = 280;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-            string countText = titles.Count == 1
+            string countText = message ?? (titles.Count == 1
                 ? "1 window has unsaved changes."
-                : $"{titles.Count} windows have unsaved changes.";
+                : $"{titles.Count} windows have unsaved changes.");
 
             var msgBlock = new TextBlock
             {
@@ -54,8 +55,8 @@ namespace MxPlot.App.Views
             };
             var cancelBtn = new Button
             {
-                Content = "Cancel",
-                Width = 80,
+                Content = cancelLabel,
+                MinWidth = 80,
                 Height = 28,
                 FontSize = 11,
                 IsCancel = true,
@@ -92,6 +93,18 @@ namespace MxPlot.App.Views
         {
             var dlg = new UnsavedChangesConfirmDialog(unsavedTitles, actionLabel);
             return await dlg.ShowDialog<bool>(owner);
+        }
+
+        /// <summary>
+        /// Asks whether to exit while the listed windows are still saving.
+        /// Returns <c>true</c> if the user chose "Exit Anyway".
+        /// </summary>
+        public static Task<bool> ShowSavingAsync(Window owner, IReadOnlyList<string> savingTitles)
+        {
+            string message = (savingTitles.Count == 1 ? "1 window is" : $"{savingTitles.Count} windows are")
+                + " still saving a file.\nIf you exit now, the file may be left incomplete.";
+            return new UnsavedChangesConfirmDialog(savingTitles, "Exit Anyway", "Save in Progress", message, "Keep Waiting")
+                .ShowDialog<bool>(owner);
         }
     }
 }

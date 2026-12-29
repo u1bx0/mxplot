@@ -44,13 +44,17 @@ namespace MxPlot.UI.Avalonia.Analysis
             }
 
             /// <summary>Builds a full info-panel string.</summary>
-            public string FormatInfo(string unit)
+            public string FormatInfo(string unit) => FormatInfo(unit, "");
+
+            /// <summary>As <see cref="FormatInfo(string)"/>, naming the fitted series under the heading.</summary>
+            public string FormatInfo(string unit, string target)
             {
                 static string F(double v) => v.ToString("G5", CultureInfo.InvariantCulture);
                 string u = string.IsNullOrEmpty(unit) ? "" : $" [{unit}]";
 
                 var sb = new StringBuilder();
                 sb.AppendLine($"── {Fitter.Name} fit ──────");
+                if (target.Length > 0) sb.AppendLine($"Target: {target}");
                 sb.AppendLine("Function:");
                 sb.AppendLine($"  {Fitter.FormulaDescription}");
                 sb.AppendLine("Result:");

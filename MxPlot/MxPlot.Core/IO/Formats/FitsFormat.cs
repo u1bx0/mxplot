@@ -5,7 +5,7 @@
     /// Delegates all I/O to <see cref="FitsHandler"/>.
     /// </summary>
     /// <remarks>
-    /// Supported element types: byte, short, ushort, int, long, float, double.
+    /// Supported element types: byte, sbyte, short, ushort, int, uint, long, ulong, float, double.
     /// Compression is not supported in FITS raw format; <see cref="CompressionInWrite"/>
     /// is present for interface consistency but has no effect.
     /// </remarks>

@@ -2,7 +2,7 @@
 
 **MxPlot.Core Comprehensive Reference**
 
-> Last Updated: 2026-04-24
+> Last Updated: 2026-12-28
 
 
 *Note: This document is largely based on AI-generated content and requires further review for accuracy. Some descriptions may be outdated due to changes to the library.*
@@ -21,6 +21,7 @@
    - *Matrix-to-Matrix, Scalar Operations, Broadcasting*
 8. [Pipeline Examples](#pipeline-examples)
 9. [Some Examples](#some-examples)
+10. [File I/O](#file-io)
 
 ---
 
@@ -691,131 +692,14 @@ The virtual path's `SaveAs` is an OS-level file-move with trailer finalization �
 
 ---
 
-## Method Reference
+## File I/O
 
-The following are just representative methods and may not be comprehensive.
+See the [File I/O Guide](./FileIO_Guide.md) for formats, loading modes and the reader/writer framework.
 
-### MatrixData<T> Core Methods
-
-#### Construction
-- `MatrixData(int xCount, int yCount, T[]? array = null)` — single-frame; optionally supply a preallocated array for the frame.
-- `MatrixData(int xCount, int yCount, int frameCount)` — allocate `frameCount` frames (new arrays).
-- `MatrixData(int xCount, int yCount, List<T[]> arrayList)` — use provided arrays (one per frame). Each array must have length `xCount*yCount`.
-- `MatrixData(int xCount, int yCount, List<T[]> arrayList, List<List<double>> minValueList, List<List<double>> maxValueList)` — provide structured per-frame min/max lists (useful for `Complex` and other structured types).
-- `MatrixData(int xCount, int yCount, List<T[]> arrayList, List<double> primitiveMinValueList, List<double> primitiveMaxValueList)` — provide scalar per-frame min/max values; converted internally to structured lists.
-- `MatrixData(Scale2D scale)` — create a single frame using `scale` for XY coordinates.
-- `MatrixData(Scale2D scale, params Axis[] axes)` — create with specified `scale` and frame `axes`; total frames = product of axis counts; constructor validates the resulting frame count.
-
-Notes:
-- All constructors validate plane size and initialize the internal arrays and `Dimensions` object.
-- Min/max statistics are cached per-array and computed on demand; if you provide min/max lists they are used as the initial cache. Otherwise the cache is empty and will be populated on first request.
-
-#### Data Access
-- `T GetValueAt(int ix, int iy, int frameIndex = -1)`
-- `T GetValueAtTyped(int ix, int iy, int frameIndex = -1)`
-- `double GetValueAt(int ix, int iy, int frameIndex = -1)`  // via double conversion
-- `T[] GetArray(int frameIndex = -1)`
-- `ReadOnlySpan<byte> GetRawBytes(int frameIndex = -1)`
-
-#### Data Modification
-- `void SetValueAt(int ix, int iy, double v)`
-- `void SetValueAt(int ix, int iy, int frameIndex, double v)`
-- `void SetValueAtTyped(int ix, int iy, int frameIndex, T value)`
-- `void SetArray(T[] srcArray, int frameIndex = -1)`
-- `void SetFromRawBytes(ReadOnlySpan<byte> bytes, int frameIndex = -1)`
-- `void Set(Func<int, int, double, double, T> func)`
-- `void Set(int frameIndex, Func<int, int, double, double, T> func)`
-
-#### Statistics
-- `(double Min, double Max) GetValueRange()`
-- `(double Min, double Max) GetValueRange(int frameIndex)`
-- `(double Min, double Max) GetValueRange(int frameIndex, int valueMode)`
-- `(List<double> MinValues, List<double> MaxValues) GetValueRangeList(int frameIndex)`
-- `(double Min, double Max) GetGlobalValueRange()`
-- `(double Min, double Max) GetGlobalValueRange(out List<int> invalids, bool forceRefresh)`
-- `(double Min, double Max) GetValueRange(Axis targetAxis, int[]? fixedCoordinates = null)`
-- `double GetMinValue()`
-- `double GetMaxValue()`
-- `void Invalidate()` — invalidates the active frame's cached min/max
-- `void Invalidate(int frameIndex)` — invalidates a specific frame's cached min/max
-- `void InvalidateAllFrames()` — invalidates all frames
-
-
-#### Scaling & Units
-- `void SetXYScale(double xmin, double xmax, double ymin, double ymax)`
-- `Scale2D GetScale()`
-- `double XValue(int ix)`, `double YValue(int iy)`
-- `int XIndexOf(double x, bool extendRange = false)`
-- `int YIndexOf(double y, bool extendRange = false)`
-
-#### Dimensions
-- `void DefineDimensions(params Axis[] axes)`
-- `VolumeAccessor<T> AsVolume(string axisName = "", int[]? baseIndices = null)`
-
-### DimensionalOperator Extensions
-
-#### Transformation
-- `MatrixData<T> Transpose<T>()`
-- `MatrixData<T> Crop<T>(int startX, int startY, int width, int height)`
-- `MatrixData<T> CropByCoordinates<T>(double xMin, double xMax, double yMin, double yMax)`
-- `MatrixData<T> CropCenter<T>(int width, int height)`
-
-#### Slicing & Extraction
-- `MatrixData<T> SliceAt<T>(int frameIndex, bool deepCopy = false)` — extract single frame
-- `MatrixData<T> SliceAt<T>(params (string AxisName, int AxisIndex)[] coords)` — extract by axis coordinates
-- `MatrixData<T> SelectBy<T>(string axisName, int indexInAxis, bool deepCopy = false)` — remove one axis dimension
-- `MatrixData<T> ExtractAlong<T>(string axisName, int[] baseIndices, bool deepCopy = false)` — extract along one axis
-
-#### Mapping & Reduction
-- `MatrixData<TDst> Map<TSrc, TDst>(Func<TSrc, double, double, int, TDst> func, bool useParallel = false)`
-- `MatrixData<T> Reduce<T>(Func<int, int, T[], T> aggregator)`
-- `void ForEach<T>(Action<int, T[]> action, bool useParallel = true)`
-
-#### Reordering
-- `MatrixData<T> Reorder(List<int> order, bool deepCopy = false)` — instance method; shallow copy shares `T[]` and `ValueRange` references
-- `MatrixData<T> Reorder(string[] newAxisOrder, bool deepCopy = false)` — reorder by axis names (extension method)
-
-### VolumeAccessor<T> Methods
-
-#### Indexing
-- `T this[int ix, int iy, int iz]` - Direct voxel access
-
-#### Projections
-- `MatrixData<T> CreateProjection(ViewFrom axis, ProjectionMode mode)` where mode = Maximum | Minimum | Average
-
-#### Restructuring
-- `MatrixData<T> Restack(ViewFrom direction)`
-- `MatrixData<T> SliceAt(ViewFrom direction, int index)`
-
-#### Reduction
-- `MatrixData<T> ReduceZ<T>(Func<int, int, T[], T> reduceFunc)`
-- `MatrixData<T> ReduceY<T>(Func<int, int, T[], T> reduceFunc)`
-- `MatrixData<T> ReduceX<T>(Func<int, int, T[], T> reduceFunc)`
-
-### MatrixArithmetic Extensions
-
-#### Matrix-to-Matrix
-- `MatrixData<T> Add<T>(MatrixData<T> a, MatrixData<T> b)`
-- `MatrixData<T> Subtract<T>(MatrixData<T> signal, MatrixData<T> background)`
-- `MatrixData<T> Multiply<T>(MatrixData<T> a, MatrixData<T> b)`
-- `MatrixData<T> Divide<T>(MatrixData<T> a, MatrixData<T> b)`
-
-#### Scalar Operations
-- `MatrixData<T> Multiply<T>(MatrixData<T> data, double scaleFactor)`
-- `MatrixData<T> Add<T>(MatrixData<T> data, double scalar)`
-- `MatrixData<T> Subtract<T>(MatrixData<T> data, double scalar)`
-
-### I/O Operations
-
-#### MatrixDataSerializer
-- `void Save<T>(string filename, MatrixData<T> data, bool compress = false)`
-- `MatrixData<T> LoadTyped<T>(string filename)` — load with known type
-- `IMatrixData LoadDynamic(string filename)` — load without knowing the type at compile time
-- `FileInfo GetFileInfo(string filename)`
-
-#### CSV Handler
-- `void SaveCsv<T>(string filename, MatrixData<T> data)`
-- `MatrixData<double> LoadCsv(string filename)`
+```csharp
+var data = MatrixData<float>.Load("input.mxd", new MxBinaryFormat());
+data.SaveAs("output.csv", new CsvFormat());
+```
 
 ---
 

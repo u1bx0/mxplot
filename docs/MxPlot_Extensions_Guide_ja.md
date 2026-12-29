@@ -47,6 +47,8 @@ MxPlot は 4 種類の外部拡張ポイントを持っています。
 
 ## 3. ファイルフォーマット拡張
 
+これらの形式が組み込まれる枠組みは、[ファイル入出力ガイド](./FileIO_Guide_ja.md)を参照してください。
+
 ### 3.1 概要
 
 最も移植性が高い拡張ポイントです。`MxPlot.Core` のみへの参照で実装でき、
@@ -144,7 +146,7 @@ MxPlot の UI がプログレスバーを自動表示します。
 |---|---|---|
 | ループ前に1回 | `-totalFrames`（負値） | 総フレーム数を宣言 |
 | フレーム完了後 | `i`（0-based） | i+1 番目が完了 |
-| 完了後（省略可） | `totalFrames` | UI は無視（finally で消去） |
+| 完了後（省略可） | `totalFrames` | 表示は変わらない。UI は、最後のフレームから処理が戻るまで「finishing…」と表示する |
 
 ```csharp
 public sealed class ZarrFormat : IMatrixDataReader, IProgressReportable

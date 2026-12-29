@@ -380,6 +380,20 @@ namespace MxPlot.UI.Avalonia.Controls
             set => _busyIndicator.IsActive = value;
         }
 
+        /// <summary>
+        /// Short text beside the busy indicator that marks the shown data as not fully read yet (e.g. "1/16" while every
+        /// 16th row is real), or <c>null</c>. Assigning <see cref="MatrixData"/> clears it.
+        /// </summary>
+        internal string? PartialContentLabel
+        {
+            get => _partialLabel.IsVisible ? _partialLabelText.Text : null;
+            set
+            {
+                _partialLabelText.Text = value;
+                _partialLabel.IsVisible = value != null;
+            }
+        }
+
         // ── Crosshair API ─────────────────────────────────────────────────────
 
         /// <summary>When true, a draggable crosshair overlay is drawn on the surface.</summary>
@@ -601,6 +615,8 @@ namespace MxPlot.UI.Avalonia.Controls
         private readonly ScrollBar _hScrollBar;
         private readonly ScrollBar _vScrollBar;
         private readonly BusyIndicator _busyIndicator;
+        private readonly Border _partialLabel;
+        private readonly TextBlock _partialLabelText;
 
         private bool _syncingScrollBars;
         private bool _isDependentView;
@@ -674,12 +690,26 @@ namespace MxPlot.UI.Avalonia.Controls
             };
 
             _busyIndicator = new BusyIndicator();
+            _partialLabelText = new TextBlock { FontSize = 11, Foreground = Brushes.White };
+            _partialLabel = new Border
+            {
+                Child = _partialLabelText,
+                Background = new SolidColorBrush(Color.FromArgb(170, 0, 0, 0)),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(5, 1),
+                Margin = new Thickness(38, 11, 0, 0), // right of the busy indicator
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                IsHitTestVisible = false,
+                IsVisible = false,
+            };
 
             var panel = new Panel();
             panel.Children.Add(_surface);
             panel.Children.Add(_hScrollBar);
             panel.Children.Add(_vScrollBar);
             panel.Children.Add(_busyIndicator);
+            panel.Children.Add(_partialLabel);
 
             Content = panel;
 
@@ -730,6 +760,7 @@ namespace MxPlot.UI.Avalonia.Controls
                 FrameIndex = MatrixData?.ActiveIndex ?? 0; // reset frame index to ActiveIndex when it is available, otherwise 0
                 _surface.Lut = Lut;        // sync LUT first so AllocateBitmap doesn't bail on null
                 _surface.MatrixData = MatrixData;
+                PartialContentLabel = null;
                 MatrixDataChanged?.Invoke(this, MatrixData);
             }
             else if (change.Property == LutProperty) _surface.Lut = Lut;

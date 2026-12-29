@@ -218,6 +218,19 @@ namespace MxPlot.Core
             var width = _width;
             var frames = _frames;
 
+            if (FrameRegionReader.IsRegionAware(frames))
+            {
+                // One row per frame, read from the source without materializing the frames.
+                int height = _height;
+                fixed (T* resBase = result)
+                {
+                    nint resPtrAddr = (nint)resBase;
+                    Parallel.For(0, _depth, z =>
+                        FrameRegionReader.Copy(frames, z, width, height, new PixelRegion(0, y, width, 1),
+                            new Span<T>((T*)resPtrAddr + z * outW, outW)));
+                }
+            }
+            else
             fixed (T* resBase = result)
             {
                 nint resPtrAddr = (nint)resBase;
@@ -258,6 +271,20 @@ namespace MxPlot.Core
             int remainder = height % 4;
             int mainLoopCount = height - remainder;
 
+            if (FrameRegionReader.IsRegionAware(frames) && !FrameRegionReader.CacheHoldsAll(frames, _depth))
+            {
+                // One column per frame, read from the source without materializing the frames. Used only when the
+                // cache cannot hold every frame of the volume; otherwise reading whole frames (below) fills the
+                // cache, and later sections are served from memory.
+                fixed (T* resBase = result)
+                {
+                    nint resPtrAddr = (nint)resBase;
+                    Parallel.For(0, _depth, z =>
+                        FrameRegionReader.Copy(frames, z, width, height, new PixelRegion(x, 0, 1, height),
+                            new Span<T>((T*)resPtrAddr + z * outW, outW)));
+                }
+            }
+            else
             fixed (T* resBase = result)
             {
                 nint resPtrAddr = (nint)resBase;
@@ -330,6 +357,11 @@ namespace MxPlot.Core
 #endif 
             if (x < 0 || x >= _width) throw new ArgumentOutOfRangeException(nameof(x));
             if (y < 0 || y >= _height) throw new ArgumentOutOfRangeException(nameof(y));
+
+            // Frames that can serve a rectangle on their own (file-backed data) whose cache cannot hold the volume are read one row and one column
+            // per frame; the fused pass below would otherwise have to materialize every whole frame.
+            if (FrameRegionReader.IsRegionAware(_frames) && !FrameRegionReader.CacheHoldsAll(_frames, _depth))
+                return (SliceY(y, dstXZ, dstXZIndex), SliceX(x, dstYZ, dstYZIndex));
 
             int xzOutW = _width;
             int xzOutH = _depth;

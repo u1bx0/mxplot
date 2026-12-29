@@ -1,4 +1,5 @@
 ﻿using Avalonia;
+using Avalonia.Input;
 using Avalonia.Media;
 using MxPlot.UI.Avalonia.Overlays.Shapes;
 
@@ -15,6 +16,10 @@ namespace MxPlot.UI.Avalonia.Overlays
             PenColor = Color.FromArgb(255, 0, 120, 215);
             PenDash  = OverlayDashStyle.Dot;
         }
+
+        // Ctrl starts and extends a selection, so no modifier shapes this rectangle: the press point stays a corner.
+        public override void SetCreationBounds(Point start, Point end, KeyModifiers modifiers)
+            => SetCreationBounds(start, end);
 
         public bool Contains(OverlayObjectBase obj)
         {

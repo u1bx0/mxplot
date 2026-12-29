@@ -381,6 +381,8 @@ namespace MxPlot.UI.Avalonia.Views
             if (_axisTrackers.TryGetValue(channelAxis.Name, out var tracker))
                 tracker.IsVisible = false;
 
+            // Before SetCompositeState, which starts reading the sections: how it reads them depends on the cache.
+            ReapplyCacheStrategyForOrthogonalView();
             _orthoController.SetCompositeState(true, dimIndex, frameIndices.Length, _compositeRecipes, _compositeBlendMode);
 
             // Pin the Channel axis to 0 for the whole session. The blend itself never reads it
@@ -729,6 +731,7 @@ namespace MxPlot.UI.Avalonia.Views
                     tracker.IsVisible = true;
             }
 
+            ReapplyCacheStrategyForOrthogonalView();
             _orthoController.SetCompositeState(false, -1, 0, null, _compositeBlendMode);
 
             MarkCompositeDirty();

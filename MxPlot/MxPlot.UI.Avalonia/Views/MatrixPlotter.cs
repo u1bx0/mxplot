@@ -742,6 +742,57 @@ namespace MxPlot.UI.Avalonia.Views
         /// </summary>
         public bool SuppressCloseConfirmation { get; set; }
 
+        private int _savesInProgress;
+        private TaskCompletionSource? _savesFinished; // completes when _savesInProgress returns to 0
+        private bool _isClosed;
+
+        /// <summary>
+        /// <c>true</c> while this window, or a linked child window sharing its data, is writing a file
+        /// through <see cref="SaveAsAsync"/>. Closing the window during that time asks the user first,
+        /// even when <see cref="SuppressCloseConfirmation"/> is set. An application shutdown can
+        /// override that, so a host should check this property before it exits.
+        /// </summary>
+        public bool IsSaving => _savesInProgress > 0 || _linkedChildren.Any(child => child.IsSaving);
+
+        /// <summary>
+        /// <c>true</c> while this window, or a linked child window, is saving or runs an operation that
+        /// shows progress, such as Duplicate, Crop, an export or a processing command. A host checks it
+        /// before it overwrites the data in place. Recomputing a Live window does not count.
+        /// </summary>
+        public bool IsBusy => _progressActive || _savesInProgress > 0 || _linkedChildren.Any(child => child.IsBusy);
+
+        /// <summary>
+        /// When <c>true</c>, the window closes without asking even while <see cref="IsSaving"/> is
+        /// <c>true</c>. The write goes on in the background, and the file stays incomplete if the
+        /// process ends first. Set this only after the user has agreed to that.
+        /// </summary>
+        public bool AllowCloseWhileSaving { get; set; }
+
+        private void BeginSave()
+        {
+            // Asynchronous continuations: the data is disposed in one, which must not run in the
+            // middle of the code that ends the save.
+            if (_savesInProgress++ == 0)
+                _savesFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        private void EndSave()
+        {
+            if (--_savesInProgress == 0) _savesFinished?.TrySetResult();
+        }
+
+        private IEnumerable<Task> PendingSaves()
+        {
+            var children = _linkedChildren.SelectMany(child => child.PendingSaves());
+            return _savesInProgress > 0 && _savesFinished != null ? children.Prepend(_savesFinished.Task) : children;
+        }
+
+        private static async Task DisposeAfterAsync(Task[] saves, IDisposable? context)
+        {
+            await Task.WhenAll(saves);
+            context?.Dispose();
+        }
+
         /// <summary>
         /// Whether this window is backed by an actual file
         /// (as opposed to an in-memory or <see cref="Views.MatrixDataSource"/> sentinel source).
@@ -1299,6 +1350,7 @@ namespace MxPlot.UI.Avalonia.Views
             if (child == this || _linkedChildren.Contains(child)) return;
 
             _linkedChildren.Add(child);
+            child._linkedParents.Add(this);
 
             // Bidirectional refresh
             child.Refreshed += OnLinkedChildRefreshed;
@@ -1314,6 +1366,7 @@ namespace MxPlot.UI.Avalonia.Views
         public void UnlinkRefresh(MatrixPlotter child)
         {
             if (!_linkedChildren.Remove(child)) return;
+            child._linkedParents.Remove(this);
 
             child.Refreshed -= OnLinkedChildRefreshed;
             Refreshed -= child.OnLinkedParentRefreshed;
@@ -1403,9 +1456,22 @@ namespace MxPlot.UI.Avalonia.Views
 
         protected override async void OnClosing(WindowClosingEventArgs e)
         {
-            if (ShouldConfirmClose && !SuppressCloseConfirmation)
+            // Checked first and regardless of SuppressCloseConfirmation: closing now could leave
+            // a truncated file behind.
+            if (IsSaving && !AllowCloseWhileSaving)
             {
                 e.Cancel = true;
+                ShowSaveInProgressNotice();
+                return;
+            }
+
+            // Not asked while this window itself is saving: the user has already agreed to leave the
+            // save behind, and offering another one would lead back to the same wait.
+            // A window that was never shown closes without the question: the user has not seen its data.
+            if (ShouldConfirmClose && !SuppressCloseConfirmation && _savesInProgress == 0 && _hasBeenShown)
+            {
+                e.Cancel = true;
+                if (!IsVisible) Show(); // a hidden window cannot own the dialog
                 bool isReadOnly = _currentData != null && !_currentData.IsWritable;
                 var result = await SaveOnCloseDialog.ShowAsync(this, Title, isReadOnly);
                 switch (result)
@@ -1416,8 +1482,9 @@ namespace MxPlot.UI.Avalonia.Views
                         // IsWritable is false (the copy was written; it is safe to close the source).
                         string? savePath = (!isReadOnly && SourcePath is { Length: > 0 } && HasFile)
                             ? SourcePath : null;
-                        await SaveAsAsync(savePath);
-                        if (isReadOnly || !IsModified) { ClearAllDirty(); Close(); }
+                        bool saved = await TrySaveAsAsync(savePath);
+                        if (_isClosed) return; // closed by the user while the save was running
+                        if (saved && (isReadOnly || !IsModified)) { ClearAllDirty(); Close(); }
                         break;
                     case SaveOnCloseResult.Discard:
                         ClearAllDirty();
@@ -1430,13 +1497,23 @@ namespace MxPlot.UI.Avalonia.Views
             base.OnClosing(e);
         }
 
+        private bool _hasBeenShown;
+
+        protected override void OnOpened(EventArgs e)
+        {
+            _hasBeenShown = true;
+            base.OnOpened(e);
+        }
+
         protected override void OnClosed(EventArgs e)
         {
+            _isClosed = true;
             // Stops any in-flight OrthogonalViewController background compute (ComputeXYProjectionAsync,
             // UpdateSlicesAsync) from posting its result back once this window is gone -- a completion
             // that raced past Close() used to go on to touch now-disposed window-level state (e.g.
             // PositionBesideParent's Screens access threw ObjectDisposedException).
             _orthoController.CancelPendingWork();
+            var pendingSaves = PendingSaves().ToArray(); // before the linked children are detached
             base.OnClosed(e);
             CloseXYProjectionWindow();
             CloseLinkedChildren();
@@ -1444,7 +1521,14 @@ namespace MxPlot.UI.Avalonia.Views
             CloseCacheMonitor();
             SubscribeLazySource(null);
             CancelValueRangeScan();
-            (DataContext as IDisposable)?.Dispose();
+
+            // A running save still reads the data and may hold its lock for as long as the target
+            // drive does not respond, so disposing here could break the save or block the UI thread.
+            var context = DataContext as IDisposable;
+            if (pendingSaves.Length == 0)
+                context?.Dispose();
+            else
+                _ = DisposeAfterAsync(pendingSaves, context);
         }
 
         protected override void OnDataContextChanged(EventArgs e)
@@ -3130,13 +3214,17 @@ namespace MxPlot.UI.Avalonia.Views
             int total = (int)_progressBar.Maximum;
             if (total > 0 && value + 1 < total)
             {
+                _progressBar.IsIndeterminate = false;
                 _progressBar.Value = value + 1;
                 _progressText.Text = $"{_progressLabel} {value + 1}/{total}";
             }
             else if (total > 0)
             {
+                // Every frame has been handed over, but the operation still owns the status bar:
+                // closing a large file, for example, can take a while on a network drive.
                 _progressBar.Value = total;
-                _progressText.Text = $"{_progressLabel} done";
+                _progressBar.IsIndeterminate = true;
+                _progressText.Text = $"{_progressLabel} finishing…";
             }
         }
 
@@ -3199,6 +3287,8 @@ namespace MxPlot.UI.Avalonia.Views
                 child.Refreshed -= OnLinkedChildRefreshed;
                 Refreshed -= child.OnLinkedParentRefreshed;
                 child.Closed -= OnLinkedChildClosed;
+                child._linkedParents.Remove(this);
+                child.AllowCloseWhileSaving |= AllowCloseWhileSaving;
                 child.Close();
             }
             _linkedChildren.Clear();
